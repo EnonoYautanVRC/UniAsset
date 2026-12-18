@@ -18,33 +18,28 @@ namespace UnityEditorAssetBrowser.Views
         /// <summary>ページネーションのViewModel</summary>
         private readonly PaginationViewModel _paginationViewModel;
 
-        /// <summary>アセットブラウザーのViewModel</summary>
-        private readonly AssetBrowserViewModel _assetBrowserViewModel;
-
         /// <summary>
         /// コンストラクタ
         /// </summary>
         /// <param name="paginationViewModel">ページネーションのViewModel</param>
-        /// <param name="assetBrowserViewModel">アセットブラウザーのViewModel</param>
         public PaginationView(
-            PaginationViewModel paginationViewModel,
-            AssetBrowserViewModel assetBrowserViewModel
+            PaginationViewModel paginationViewModel
         )
         {
             _paginationViewModel = paginationViewModel;
-            _assetBrowserViewModel = assetBrowserViewModel;
         }
 
         /// <summary>
         /// ページネーションボタンの描画
         /// 前へ/次へボタンと現在のページ情報を表示する
         /// </summary>
-        public void DrawPaginationButtons()
+        /// <param name="totalItemCount">表示中リストの総アイテム数（呼び出し側のキャッシュ済み件数）</param>
+        public void DrawPaginationButtons(int totalItemCount)
         {
             GUILayout.BeginHorizontal();
             DrawPreviousButton();
-            DrawPageInfo();
-            DrawNextButton();
+            DrawPageInfo(totalItemCount);
+            DrawNextButton(totalItemCount);
             GUILayout.EndHorizontal();
         }
 
@@ -63,37 +58,21 @@ namespace UnityEditorAssetBrowser.Views
         /// <summary>
         /// ページ情報の描画
         /// </summary>
-        private void DrawPageInfo()
+        private void DrawPageInfo(int totalItemCount)
         {
-            var currentItems = _paginationViewModel.GetCurrentTabItems(
-                () => _assetBrowserViewModel.GetFilteredAvatars(),
-                () => _assetBrowserViewModel.GetFilteredItems(),
-                () => _assetBrowserViewModel.GetFilteredWorldObjects(),
-                () => _assetBrowserViewModel.GetFilteredOthers(),
-                () => _assetBrowserViewModel.GetListTabItems()
-            );
-            
-            int totalPages = _paginationViewModel.GetTotalPages(currentItems);
+            int totalPages = _paginationViewModel.GetTotalPages(totalItemCount);
             GUILayout.Label(string.Format(LocalizationService.Instance.GetString("page_info_format"), _paginationViewModel.CurrentPage + 1, totalPages), GUIStyleManager.Label);
         }
 
         /// <summary>
         /// 次へボタンの描画
         /// </summary>
-        private void DrawNextButton()
+        private void DrawNextButton(int totalItemCount)
         {
             if (GUILayout.Button(LocalizationService.Instance.GetString("next_page"), GUIStyleManager.Button, GUILayout.Width(100)))
             {
                 DebugLogger.Log("Next page button clicked");
-                var currentItems = _paginationViewModel.GetCurrentTabItems(
-                    () => _assetBrowserViewModel.GetFilteredAvatars(),
-                    () => _assetBrowserViewModel.GetFilteredItems(),
-                    () => _assetBrowserViewModel.GetFilteredWorldObjects(),
-                    () => _assetBrowserViewModel.GetFilteredOthers(),
-                    () => _assetBrowserViewModel.GetListTabItems()
-                );
-
-                int totalPages = _paginationViewModel.GetTotalPages(currentItems);
+                int totalPages = _paginationViewModel.GetTotalPages(totalItemCount);
                 _paginationViewModel.MoveToNextPage(totalPages);
             }
         }

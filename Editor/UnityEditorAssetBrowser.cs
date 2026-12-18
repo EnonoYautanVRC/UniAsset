@@ -141,7 +141,7 @@ namespace UnityEditorAssetBrowser
                 _paginationViewModel,
                 _assetItemView
             );
-            _paginationView = new PaginationView(_paginationViewModel, _assetBrowserViewModel);
+            _paginationView = new PaginationView(_paginationViewModel);
             _mainView = new MainView(
                 _searchViewModel,
                 _paginationViewModel,
