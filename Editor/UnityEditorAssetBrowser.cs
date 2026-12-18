@@ -322,7 +322,7 @@ namespace UnityEditorAssetBrowser
         /// </summary>
         private void OnGUI()
         {
-            _mainView.DrawMainWindow();
+            _mainView.DrawMainWindow(position.size);
             SaveUiStateIfChanged();
         }
 

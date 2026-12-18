@@ -83,6 +83,7 @@
   "category_custom": "カスタム",
   "category_unknown": "不明",
   "search_result_count": "検索結果: {0}件",
+  "select_item": "アイテムを選択してください",
   "advanced_search": "詳細検索",
   "sort_order": "▼ 表示順",
   "sort_created_desc": "追加順（新しい順）",

@@ -18,8 +18,9 @@ namespace UnityEditorAssetBrowser.Models
     {
         /// <summary>
         /// 1ページあたりのデフォルトアイテム表示数
+        /// 一覧がカードグリッドになったため、従来の10件から増やしている
         /// </summary>
-        public const int ITEMS_PER_PAGE = 10;
+        public const int ITEMS_PER_PAGE = 30;
 
         /// <summary>
         /// 現在のページ番号（0から開始）

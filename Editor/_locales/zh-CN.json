@@ -83,6 +83,7 @@
   "category_custom": "自定义",
   "category_unknown": "未知",
   "search_result_count": "搜索结果: {0} 件",
+  "select_item": "请选择一个项目",
   "advanced_search": "高级搜索",
   "sort_order": "▼ 排序顺序",
   "sort_created_desc": "添加顺序（从新到旧）",

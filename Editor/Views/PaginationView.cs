@@ -37,9 +37,11 @@ namespace UnityEditorAssetBrowser.Views
         public void DrawPaginationButtons(int totalItemCount)
         {
             GUILayout.BeginHorizontal();
+            GUILayout.FlexibleSpace();
             DrawPreviousButton();
             DrawPageInfo(totalItemCount);
             DrawNextButton(totalItemCount);
+            GUILayout.FlexibleSpace();
             GUILayout.EndHorizontal();
         }
 
@@ -61,7 +63,9 @@ namespace UnityEditorAssetBrowser.Views
         private void DrawPageInfo(int totalItemCount)
         {
             int totalPages = _paginationViewModel.GetTotalPages(totalItemCount);
-            GUILayout.Label(string.Format(LocalizationService.Instance.GetString("page_info_format"), _paginationViewModel.CurrentPage + 1, totalPages), GUIStyleManager.Label);
+            var pageInfo = string.Format(LocalizationService.Instance.GetString("page_info_format"), _paginationViewModel.CurrentPage + 1, totalPages);
+            float pageInfoWidth = GUIStyleManager.Label.CalcSize(new GUIContent(pageInfo)).x + 10f;
+            GUILayout.Label(pageInfo, GUIStyleManager.Label, GUILayout.Width(pageInfoWidth));
         }
 
         /// <summary>

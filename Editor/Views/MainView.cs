@@ -38,8 +38,14 @@ namespace UnityEditorAssetBrowser.Views
         /// <summary>アセットブラウザービューモデル</summary>
         private readonly AssetBrowserViewModel _assetBrowserViewModel;
 
-        /// <summary>スクロール位置</summary>
+        /// <summary>スクロール位置（一覧カラム）</summary>
         private Vector2 _scrollPosition;
+
+        /// <summary>スクロール位置（詳細カラム）</summary>
+        private Vector2 _detailScrollPosition;
+
+        /// <summary>選択中アイテム（詳細カラムに表示）</summary>
+        private IDatabaseItem? _selectedItem;
 
         /// <summary>スクロール位置（表示状態の保存・復元用）</summary>
         public Vector2 ScrollPosition
@@ -115,16 +121,23 @@ namespace UnityEditorAssetBrowser.Views
         /// <summary>
         /// メインウィンドウの描画
         /// </summary>
-        public void DrawMainWindow()
+        /// <param name="windowSize">ウィンドウサイズ（カラム幅の計算用）</param>
+        public void DrawMainWindow(Vector2 windowSize)
         {
-            // DebugLogger.Log("DrawMainWindow"); // Too frequent, but good for tracing repaint performance issues. Keeping commented out.
-
             EditorGUILayout.BeginVertical();
-            EditorGUILayout.Space(10);
+            EditorGUILayout.Space(4);
 
-            _searchView.DrawDatabaseButtons();
+            bool isListSelection = _paginationViewModel.SelectedTab == 4
+                && _assetBrowserViewModel.CurrentList == null;
+
+            // ヘッダー1段目: タブ群 + メニュー
+            EditorGUILayout.BeginHorizontal();
             DrawTabBar();
-            _searchView.DrawSearchField();
+            _searchView.DrawHeaderMenuButton();
+            EditorGUILayout.EndHorizontal();
+
+            // ヘッダー2段目: 検索 + 件数（件数は前回計算分。検索直後は次フレームで追従）
+            _searchView.DrawSearchField(isListSelection ? null : _cachedItems?.Count);
 
             if (IsItemCacheDirty())
             {
@@ -139,12 +152,11 @@ namespace UnityEditorAssetBrowser.Views
             {
                 // 復元したページが総ページ数を超えていたら範囲内に収める
                 // （リスト選択画面では件数が実態と合わないため対象外）
-                if (!(_paginationViewModel.SelectedTab == 4 && _assetBrowserViewModel.CurrentList == null))
+                if (!isListSelection)
                 {
                     _paginationViewModel.ClampPageToItemCount(_cachedItems.Count);
                 }
-                DrawSearchResult(_cachedItems);
-                DrawContentArea(_cachedItems);
+                DrawContentArea(_cachedItems, windowSize, isListSelection);
             }
 
             EditorGUILayout.EndVertical();
@@ -178,7 +190,7 @@ namespace UnityEditorAssetBrowser.Views
             int currentDisplayIndex = tabIds.IndexOf(_paginationViewModel.SelectedTab);
             if (currentDisplayIndex < 0) currentDisplayIndex = 0; // 不正値は先頭に戻す
 
-            int newDisplayIndex = GUILayout.SelectionGrid(currentDisplayIndex, tabs.ToArray(), tabs.Count, GUIStyleManager.TabButton);
+            int newDisplayIndex = GUILayout.SelectionGrid(currentDisplayIndex, tabs.ToArray(), tabs.Count, GUIStyleManager.TabButton, GUILayout.ExpandWidth(true));
             int newTab = tabIds[newDisplayIndex];
 
             if (newTab != _paginationViewModel.SelectedTab)
@@ -187,88 +199,158 @@ namespace UnityEditorAssetBrowser.Views
                 
                 // リストタブ以外をクリックした場合は、選択中リストをリセット（オプション）
                 // ここではリセットせず、リストタブに戻った時に再表示できるようにする
-                // ただしリストタブ(4)を選択した時、リスト未選択ならリスト一覧に戻る挙動は MainView.DrawCurrentTabContent で制御される
+                // ただしリストタブ(4)を選択した時、リスト未選択ならリスト一覧に戻る挙動は MainView.DrawContentArea で制御される
 
                 _paginationViewModel.SelectedTab = newTab;
                 _paginationViewModel.ResetPage();
                 _searchViewModel.SetCurrentTab(newTab);
                 if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
             }
-            EditorGUILayout.Space(10);
         }
 
-        private void DrawSearchResult(List<IDatabaseItem> totalItems)
+        /// <summary>
+        /// コンテンツエリアの描画（左: 一覧グリッド / 右: 詳細の2カラム）
+        /// </summary>
+        private void DrawContentArea(List<IDatabaseItem> totalItems, Vector2 windowSize, bool isListSelection)
         {
-            // リスト選択画面では件数表示をスキップ（混乱を避けるため）
-            // リスト一覧はタブインデックス4
-            if (_paginationViewModel.SelectedTab == 4 && _assetBrowserViewModel.CurrentList == null)
+            if (isListSelection)
             {
-                EditorGUILayout.Space(10);
+                _scrollPosition = EditorGUILayout.BeginScrollView(
+                    _scrollPosition,
+                    GUILayout.ExpandHeight(true));
+                DrawListSelectionView();
+                EditorGUILayout.EndScrollView();
                 return;
             }
 
-            EditorGUILayout.LabelField(string.Format(LocalizationService.Instance.GetString("search_result_count"), totalItems.Count), GUIStyleManager.Label);
-            EditorGUILayout.Space(10);
-        }
+            PreparePageItems(totalItems);
+            EnsureSelection();
 
-        /// <summary>
-        /// コンテンツエリアの描画
-        /// </summary>
-        private void DrawContentArea(List<IDatabaseItem> totalItems)
-        {
-            GUILayout.BeginVertical();
-            DrawScrollView(totalItems);
-            
-            // リスト選択画面ではページネーションを表示しない
-            if (!(_paginationViewModel.SelectedTab == 4 && _assetBrowserViewModel.CurrentList == null))
+            float viewWidth = windowSize.x > 0f ? windowSize.x : EditorGUIUtility.currentViewWidth;
+            bool twoColumn = viewWidth >= 760f;
+            float rightWidth = Mathf.Clamp(viewWidth * 0.36f, 300f, 460f);
+            float leftWidth = twoColumn ? viewWidth - rightWidth - 12f : viewWidth - 12f;
+
+            if (twoColumn)
             {
-                _paginationView.DrawPaginationButtons(totalItems.Count);
+                EditorGUILayout.BeginHorizontal(GUILayout.ExpandHeight(true));
+                DrawListColumn(leftWidth, expandHeight: true, fixedHeight: 0f);
+                DrawDetailColumn(rightWidth, expandHeight: true, fixedHeight: 0f);
+                EditorGUILayout.EndHorizontal();
             }
-            
-            GUILayout.EndVertical();
+            else
+            {
+                // 狭幅では縦積み（一覧を上、詳細を下）
+                float listHeight = Mathf.Max(200f, windowSize.y * 0.45f);
+                EditorGUILayout.BeginVertical(GUILayout.ExpandHeight(true));
+                DrawListColumn(leftWidth, expandHeight: false, fixedHeight: listHeight);
+                DrawDetailColumn(leftWidth, expandHeight: true, fixedHeight: 0f);
+                EditorGUILayout.EndVertical();
+            }
+
+            _paginationView.DrawPaginationButtons(totalItems.Count);
         }
 
         /// <summary>
-        /// スクロールビューの描画
+        /// 一覧カラムの描画（カードグリッド）
         /// </summary>
-        private void DrawScrollView(List<IDatabaseItem> totalItems)
+        private void DrawListColumn(float columnWidth, bool expandHeight, float fixedHeight)
         {
-            _scrollPosition = EditorGUILayout.BeginScrollView(
-                _scrollPosition,
-                GUILayout.ExpandHeight(true)
-            );
-            DrawCurrentTabContent(totalItems);
+            var options = expandHeight
+                ? new[] { GUILayout.Width(columnWidth), GUILayout.ExpandHeight(true) }
+                : new[] { GUILayout.Width(columnWidth), GUILayout.Height(fixedHeight) };
+            _scrollPosition = EditorGUILayout.BeginScrollView(_scrollPosition, options);
+
+            if (_paginationViewModel.SelectedTab == 4 && _assetBrowserViewModel.CurrentList != null)
+            {
+                if (GUILayout.Button("← " + LocalizationService.Instance.GetString("list_back"), GUIStyleManager.Button, GUILayout.Width(150)))
+                {
+                    _assetBrowserViewModel.CurrentList = null;
+                    _paginationViewModel.ResetPage();
+                    _searchViewModel.ClearSearchCriteria(); // クエリをクリアして全リスト表示に戻す（オプション）
+                    _searchView.ResetInputBuffers();
+                    _cachedItems = null;
+                    _selectedItem = null;
+                    if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
+                    EditorGUILayout.EndScrollView();
+                    return;
+                }
+                EditorGUILayout.Space(5);
+            }
+
+            DrawItemGrid(columnWidth);
             EditorGUILayout.EndScrollView();
         }
 
         /// <summary>
-        /// 現在のタブのコンテンツを描画
+        /// カードグリッドの描画（列数はカラム幅とアイテムサイズから計算）
         /// </summary>
-        private void DrawCurrentTabContent(List<IDatabaseItem> totalItems)
+        private void DrawItemGrid(float columnWidth)
         {
-            if (_paginationViewModel.SelectedTab == 4) // リストタブのインデックス
+            float itemSize = GUIStyleManager.ItemSize;
+            float spacing = 8f;
+            float availableWidth = columnWidth - 24f; // スクロールバーと余白分
+            int columns = Mathf.Max(1, Mathf.FloorToInt((availableWidth + spacing) / (itemSize + spacing)));
+
+            for (int rowStart = 0; rowStart < _cachedPageItems.Count; rowStart += columns)
             {
-                if (_assetBrowserViewModel.CurrentList == null)
+                EditorGUILayout.BeginHorizontal();
+                int rowEnd = Mathf.Min(rowStart + columns, _cachedPageItems.Count);
+                for (int i = rowStart; i < rowEnd; i++)
                 {
-                    DrawListSelectionView();
-                    return;
-                }
-                else
-                {
-                    if (GUILayout.Button("← " + LocalizationService.Instance.GetString("list_back"), GUIStyleManager.Button, GUILayout.Width(150)))
+                    var item = _cachedPageItems[i];
+                    if (_assetItemView.DrawItemCard(item, itemSize, ReferenceEquals(item, _selectedItem)))
                     {
-                        _assetBrowserViewModel.CurrentList = null;
-                        _paginationViewModel.ResetPage();
-                        _searchViewModel.ClearSearchCriteria(); // クエリをクリアして全リスト表示に戻す（オプション）
-                        _searchView.ResetInputBuffers();
-                        _cachedItems = null; 
-                        if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
-                        return;
+                        _selectedItem = item;
+                        _detailScrollPosition = Vector2.zero;
                     }
-                    EditorGUILayout.Space(5);
+                    if (i < rowEnd - 1)
+                    {
+                        GUILayout.Space(spacing);
+                    }
                 }
+                GUILayout.FlexibleSpace();
+                EditorGUILayout.EndHorizontal();
+                EditorGUILayout.Space(spacing);
             }
-            ShowContents(totalItems);
+        }
+
+        /// <summary>
+        /// 詳細カラムの描画
+        /// </summary>
+        private void DrawDetailColumn(float columnWidth, bool expandHeight, float fixedHeight)
+        {
+            var options = expandHeight
+                ? new[] { GUILayout.Width(columnWidth), GUILayout.ExpandHeight(true) }
+                : new[] { GUILayout.Width(columnWidth), GUILayout.Height(fixedHeight) };
+            _detailScrollPosition = EditorGUILayout.BeginScrollView(_detailScrollPosition, options);
+
+            if (_selectedItem != null)
+            {
+                _assetItemView.ShowItemDetail(_selectedItem, columnWidth - 24f);
+            }
+            else
+            {
+                EditorGUILayout.HelpBox(
+                    LocalizationService.Instance.GetString("select_item"),
+                    MessageType.Info);
+            }
+
+            EditorGUILayout.EndScrollView();
+        }
+
+        /// <summary>
+        /// 選択中アイテムが現在ページに無ければ先頭を選択する
+        /// （検索・ページ・タブ変更時の選択リセットを兼ねる）
+        /// </summary>
+        private void EnsureSelection()
+        {
+            if (_selectedItem != null && _cachedPageItems.Contains(_selectedItem))
+            {
+                return;
+            }
+            _selectedItem = _cachedPageItems.Count > 0 ? _cachedPageItems[0] : null;
+            _detailScrollPosition = Vector2.zero;
         }
 
         private void DrawListSelectionView()
@@ -378,9 +460,9 @@ namespace UnityEditorAssetBrowser.Views
         }
 
         /// <summary>
-        /// アバターコンテンツの表示
+        /// 現在ページのアイテムを用意する（ページ単位キャッシュ＋表示分のみ画像読み込み）
         /// </summary>
-        private void ShowContents(List<IDatabaseItem> totalItems)
+        private void PreparePageItems(List<IDatabaseItem> totalItems)
         {
             if (!ReferenceEquals(_pageSource, totalItems) ||
                 _cachedPage != _paginationViewModel.CurrentPage ||
@@ -391,11 +473,6 @@ namespace UnityEditorAssetBrowser.Views
                 _cachedItemsPerPage = _paginationViewModel.ItemsPerPage;
                 _cachedPageItems = _paginationViewModel.GetCurrentPageItems(totalItems).ToList();
                 ImageServices.Instance.UpdateVisibleImages(_cachedPageItems);
-            }
-
-            foreach (var item in _cachedPageItems)
-            {
-                _assetItemView.ShowAvatarItem(item);
             }
         }
 
