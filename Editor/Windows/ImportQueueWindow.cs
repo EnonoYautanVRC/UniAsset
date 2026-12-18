@@ -42,6 +42,7 @@ namespace UnityEditorAssetBrowser.Windows
             InitializeReorderableList();
             
             ImportQueueService.Instance.OnQueueChanged += Repaint;
+            ImportQueueService.Instance.OnImportStarted += Repaint;
             ImportQueueService.Instance.OnImportProgress += OnImportProgress;
             ImportQueueService.Instance.OnImportCompleted += OnImportCompleted;
         }
@@ -49,6 +50,7 @@ namespace UnityEditorAssetBrowser.Windows
         private void OnDisable()
         {
             ImportQueueService.Instance.OnQueueChanged -= Repaint;
+            ImportQueueService.Instance.OnImportStarted -= Repaint;
             ImportQueueService.Instance.OnImportProgress -= OnImportProgress;
             ImportQueueService.Instance.OnImportCompleted -= OnImportCompleted;
         }
@@ -96,6 +98,7 @@ namespace UnityEditorAssetBrowser.Windows
                     }
                 }
 
+                if (index < 0 || index >= ImportQueueService.Instance.Queue.Count) return;
                 var item = ImportQueueService.Instance.Queue[index];
                 float height = _reorderableList.elementHeight;
                 
@@ -212,7 +215,13 @@ namespace UnityEditorAssetBrowser.Windows
 
             if (ImportQueueService.Instance.IsImporting)
             {
-                EditorGUILayout.HelpBox(LocalizationService.Instance.GetString("importing") ?? "Importing...", MessageType.Info);
+                int total = ImportQueueService.Instance.Queue.Count;
+                int current = total > 0
+                    ? Mathf.Min(ImportQueueService.Instance.CurrentImportIndex + 1, total)
+                    : 0;
+                string importingText = LocalizationService.Instance.GetString("importing") ?? "Importing...";
+                if (total > 0) importingText = $"{importingText} ({current}/{total})";
+                EditorGUILayout.HelpBox(importingText, MessageType.Info);
             }
 
             _scrollPosition = EditorGUILayout.BeginScrollView(_scrollPosition);

@@ -33,6 +33,12 @@ namespace UnityEditorAssetBrowser.Models
         public string Category { get; set; } = string.Empty;
 
         /// <summary>
+        /// BOOTH商品ID。ドメインリロード後に DatabaseItem を
+        /// 再解決するために保持する（0 = 不明）
+        /// </summary>
+        public int BoothId { get; set; }
+
+        /// <summary>
         /// 更新確認に使用するデータベースアイテム
         /// </summary>
         public IDatabaseItem? DatabaseItem { get; set; }
