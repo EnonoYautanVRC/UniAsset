@@ -38,7 +38,8 @@ namespace UnityEditorAssetBrowser.Views
             _assetItemView = assetItemView;
         }
 
-        public void DrawSearchField()
+        /// <param name="resultCount">検索結果件数（null なら件数を表示しない）</param>
+        public void DrawSearchField(int? resultCount = null)
         {
             // タブが変更された場合の処理
             CheckTabChange();
@@ -184,6 +185,15 @@ namespace UnityEditorAssetBrowser.Views
                 );
                 menu.ShowAsContext();
             }
+
+            if (resultCount.HasValue)
+            {
+                var countLabel = string.Format(
+                    LocalizationService.Instance.GetString("search_result_count"),
+                    resultCount.Value);
+                var countWidth = GUIStyleManager.Label.CalcSize(new GUIContent(countLabel)).x + 5;
+                EditorGUILayout.LabelField(countLabel, GUIStyleManager.Label, GUILayout.Width(countWidth));
+            }
             EditorGUILayout.EndHorizontal();
 
             // 詳細検索フィールド
@@ -279,59 +289,62 @@ namespace UnityEditorAssetBrowser.Views
             return totalItems;
         }
 
-        public void DrawDatabaseButtons()
+        /// <summary>
+        /// ヘッダー右端のメニューボタン（言語・about・インポートリスト・設定・更新を集約）
+        /// </summary>
+        public void DrawHeaderMenuButton()
         {
-            EditorGUILayout.BeginHorizontal();
+            if (!GUILayout.Button("≡", GUIStyleManager.Button, GUILayout.Width(32)))
+            {
+                return;
+            }
 
-            // 言語選択
-            GUILayout.Label("language :", GUIStyleManager.Label, GUILayout.ExpandWidth(false));
+            var menu = new GenericMenu();
+
+            // 言語選択（サブメニュー）
             var languages = LocalizationService.Instance.AvailableLanguages;
             var currentLang = LocalizationService.Instance.CurrentLanguage;
-            var currentIndex = System.Array.IndexOf(languages, currentLang);
-            if (currentIndex < 0) currentIndex = 0;
-            
-            var newIndex = EditorGUILayout.Popup(currentIndex, languages, GUILayout.Width(80));
-            if (newIndex != currentIndex && newIndex >= 0 && newIndex < languages.Length)
+            foreach (var language in languages)
             {
-                LocalizationService.Instance.CurrentLanguage = languages[newIndex];
+                string captured = language;
+                menu.AddItem(
+                    new GUIContent("language/" + captured),
+                    captured == currentLang,
+                    () => LocalizationService.Instance.CurrentLanguage = captured);
             }
+            menu.AddSeparator("");
 
-            GUILayout.FlexibleSpace();
-
-            // このソフトについてボタン
-            if (GUILayout.Button(LocalizationService.Instance.GetString("about"), GUIStyleManager.Button))
-            {
-                AboutWindow.ShowWindow();
-            }
-
-            if (GUILayout.Button(LocalizationService.Instance.GetString("open_import_list"), GUIStyleManager.Button))
-            {
-                ImportQueueWindow.ShowWindow();
-            }
-
-            if (GUILayout.Button(LocalizationService.Instance.GetString("settings"), GUIStyleManager.Button))
-            {
-                SettingsWindow.ShowWindow(
+            menu.AddItem(
+                new GUIContent(LocalizationService.Instance.GetString("about")),
+                false,
+                () => AboutWindow.ShowWindow());
+            menu.AddItem(
+                new GUIContent(LocalizationService.Instance.GetString("open_import_list")),
+                false,
+                () => ImportQueueWindow.ShowWindow());
+            menu.AddItem(
+                new GUIContent(LocalizationService.Instance.GetString("settings")),
+                false,
+                () => SettingsWindow.ShowWindow(
                     _assetBrowserViewModel,
                     _searchViewModel,
-                    _paginationViewModel
-                );
-            }
+                    _paginationViewModel));
+            menu.AddSeparator("");
+            menu.AddItem(
+                new GUIContent(LocalizationService.Instance.GetString("update_database")),
+                false,
+                () =>
+                {
+                    // データベースを更新
+                    DatabaseService.LoadAEDatabase();
+                    DatabaseService.LoadKADatabase();
+                    DatabaseService.LoadBOOTHLMDatabase();
+                    _searchViewModel.SetCurrentTab(_paginationViewModel.SelectedTab);
+                    _assetItemView.ResetUnitypackageCache();
+                    HandleUtility.Repaint();
+                });
 
-            if (GUILayout.Button(LocalizationService.Instance.GetString("update_database"), GUIStyleManager.Button))
-            {
-                // データベースを更新
-                DatabaseService.LoadAEDatabase();
-                DatabaseService.LoadKADatabase();
-                DatabaseService.LoadBOOTHLMDatabase();
-                _searchViewModel.SetCurrentTab(_paginationViewModel.SelectedTab);
-                _assetItemView.ResetUnitypackageCache();
-                HandleUtility.Repaint();
-            }
-            
-            EditorGUILayout.EndHorizontal();
-
-            EditorGUILayout.Space(10);
+            menu.ShowAsContext();
         }
 
         /// <summary>

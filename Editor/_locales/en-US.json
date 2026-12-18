@@ -84,6 +84,7 @@
   "category_custom": "Custom",
   "category_unknown": "Unknown",
   "search_result_count": "Search Result: {0} items",
+  "select_item": "Select an item",
   "advanced_search": "Advanced Search",
   "sort_order": "▼ Sort Order",
   "sort_created_desc": "Date Added (Newest)",

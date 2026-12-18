@@ -25,6 +25,7 @@ namespace UnityEditorAssetBrowser.Helper
         private static GUIStyle? _labelStyle;
         private static GUIStyle? _boldLabelStyle;
         private static GUIStyle? _wordWrappedLabelStyle;
+        private static GUIStyle? _boldWordWrappedLabelStyle;
         private static GUIStyle? _buttonStyle;
         private static GUIStyle? _largeButtonStyle;
         private static GUIStyle? _textFieldStyle;
@@ -36,6 +37,15 @@ namespace UnityEditorAssetBrowser.Helper
         /// 現在設定されているアイコンサイズ
         /// </summary>
         public static int IconSize => _cachedIconSize ??= EditorPrefs.GetInt(PREFS_KEY_ICON_SIZE, 120);
+
+        /// <summary>一覧カード（1アイテム）の既定幅</summary>
+        public const int DefaultItemSize = 140;
+
+        /// <summary>
+        /// 一覧カード（1アイテム）の幅
+        /// 設定項目化は後段で行い、ここでは定数を返す
+        /// </summary>
+        public static int ItemSize => DefaultItemSize;
 
         /// <summary>
         /// 現在設定されているフォントサイズ
@@ -66,6 +76,7 @@ namespace UnityEditorAssetBrowser.Helper
                 _labelStyle = null;
                 _boldLabelStyle = null;
                 _wordWrappedLabelStyle = null;
+                _boldWordWrappedLabelStyle = null;
                 _buttonStyle = null;
                 _largeButtonStyle = null;
                 _textFieldStyle = null;
@@ -120,6 +131,23 @@ namespace UnityEditorAssetBrowser.Helper
                     fontSize = _currentFontSize
                 };
                 return _wordWrappedLabelStyle;
+            }
+        }
+
+        /// <summary>
+        /// 太字の折り返しラベルスタイル（詳細カラムのタイトル用）
+        /// </summary>
+        public static GUIStyle BoldWordWrappedLabel
+        {
+            get
+            {
+                EnsureStyles();
+                _boldWordWrappedLabelStyle ??= new GUIStyle(EditorStyles.wordWrappedLabel)
+                {
+                    fontSize = _currentFontSize,
+                    fontStyle = FontStyle.Bold
+                };
+                return _boldWordWrappedLabelStyle;
             }
         }
 

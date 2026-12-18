@@ -67,6 +67,9 @@ namespace UnityEditorAssetBrowser.Views
         /// <summary>UnityPackageのフォールドアウト状態</summary>
         private readonly Dictionary<string, bool> _unityPackageFoldouts = new();
 
+        /// <summary>詳細カラムの描画幅（パッケージ行の省略計算用。0なら未設定）</summary>
+        private float _detailContentWidth;
+
         /// <summary>フォールドアウト開閉の世代（表示状態の変更検知用）</summary>
         public int FoldoutVersion { get; private set; }
 
@@ -112,38 +115,96 @@ namespace UnityEditorAssetBrowser.Views
         };
 
         /// <summary>
-        /// AEアバターアイテムの表示
+        /// 一覧カードの描画（サムネ＋アセット名＋作者名のみ）
         /// </summary>
         /// <param name="item">表示するアイテム</param>
-        public void ShowAvatarItem(IDatabaseItem item)
+        /// <param name="cardWidth">カード幅（1アイテムあたりのサイズ）</param>
+        /// <param name="selected">選択中かどうか</param>
+        /// <returns>クリックされたら true</returns>
+        public bool DrawItemCard(IDatabaseItem item, float cardWidth, bool selected)
         {
-            GUILayout.BeginVertical(GUIStyleManager.BoxStyle);
+            float padding = 6f;
+            float titleHeight = EditorGUIUtility.singleLineHeight * 2f;
+            float authorHeight = EditorGUIUtility.singleLineHeight;
+            float cardHeight = padding + (cardWidth - padding * 2f) + 4f + titleHeight + authorHeight + padding;
 
-            DrawItemHeader(item);
-            DrawUnityPackageSection(item.GetItemPaths(), item.GetTitle(), item.GetImagePath(), item.GetCategory(), item);
+            Rect cardRect = GUILayoutUtility.GetRect(cardWidth, cardHeight, GUILayout.Width(cardWidth), GUILayout.Height(cardHeight));
 
-            GUILayout.EndVertical();
+            if (Event.current.type == EventType.Repaint)
+            {
+                Color background = selected
+                    ? new Color(0.23f, 0.43f, 0.65f, 0.55f)
+                    : new Color(0.5f, 0.5f, 0.5f, 0.12f);
+                EditorGUI.DrawRect(cardRect, background);
+                GUI.Box(cardRect, GUIContent.none, GUIStyleManager.BoxStyle);
+            }
+
+            Rect thumbRect = new Rect(
+                cardRect.x + padding,
+                cardRect.y + padding,
+                cardWidth - padding * 2f,
+                cardWidth - padding * 2f);
+            Texture2D? texture = GetItemTexture(item);
+            if (texture != null && Event.current.type == EventType.Repaint)
+            {
+                GUI.DrawTexture(thumbRect, texture, ScaleMode.ScaleToFit);
+            }
+
+            Rect titleRect = new Rect(
+                cardRect.x + padding,
+                thumbRect.yMax + 4f,
+                cardWidth - padding * 2f,
+                titleHeight);
+            GUI.Label(titleRect, item.GetTitle(), GUIStyleManager.WordWrappedLabel);
+
+            Rect authorRect = new Rect(
+                cardRect.x + padding,
+                titleRect.yMax,
+                cardWidth - padding * 2f,
+                authorHeight);
+            GUI.Label(authorRect, item.GetAuthor(), GUIStyleManager.Label);
+
+            bool clicked = false;
+            if (Event.current.type == EventType.MouseDown
+                && Event.current.button == 0
+                && cardRect.Contains(Event.current.mousePosition))
+            {
+                clicked = true;
+                Event.current.Use();
+            }
+
+            // サムネD&Dでインポートリストへ追加する既存操作
+            if (texture != null
+                && Event.current.type == EventType.MouseDrag
+                && thumbRect.Contains(Event.current.mousePosition))
+            {
+                DragAndDrop.PrepareStartDrag();
+                DragAndDrop.SetGenericData("ImportQueue_DatabaseItem", item);
+                DragAndDrop.objectReferences = new UnityEngine.Object[0];
+                DragAndDrop.StartDrag(item.GetTitle());
+                Event.current.Use();
+            }
+
+            return clicked;
         }
 
         /// <summary>
-        /// アイテムヘッダーの描画
+        /// 詳細カラムの描画（大きいサムネ＋基本情報＋ボタン＋分類セクション）
         /// </summary>
-        /// <param name="item">アイテム</param>
-        private void DrawItemHeader(IDatabaseItem item)
+        /// <param name="item">表示するアイテム</param>
+        /// <param name="contentWidth">詳細カラムの描画幅</param>
+        public void ShowItemDetail(IDatabaseItem item, float contentWidth)
         {
-            GUILayout.BeginHorizontal();
+            _detailContentWidth = contentWidth;
 
-            DrawItemImage(item);
+            float imageSize = Mathf.Clamp(contentWidth - 20f, 120f, 320f);
+            DrawItemImage(item, imageSize);
 
-            GUILayout.BeginVertical();
-            
             DrawItemBasicInfo(item.GetTitle(), item.GetAuthor());
             DrawItemMetadata(item);
             DrawItemActionButtons(item.GetItemPaths(), item.GetBoothId(), item.GetImagePath());
-            
-            GUILayout.EndVertical();
 
-            GUILayout.EndHorizontal();
+            DrawUnityPackageSection(item.GetItemPaths(), item.GetTitle(), item.GetImagePath(), item.GetCategory(), item);
         }
 
         /// <summary>
@@ -151,7 +212,7 @@ namespace UnityEditorAssetBrowser.Views
         /// </summary>
         private void DrawItemBasicInfo(string title, string author)
         {
-            GUILayout.Label(title, GUIStyleManager.BoldLabel);
+            GUILayout.Label(title, GUIStyleManager.BoldWordWrappedLabel);
             GUILayout.Label($"{LocalizationService.Instance.GetString("author")}{author}", GUIStyleManager.Label);
         }
 
@@ -194,6 +255,11 @@ namespace UnityEditorAssetBrowser.Views
                 DrawBoothOpenButton(boothItemId);
             }
 
+            if (GUILayout.Button(LocalizationService.Instance.GetString("open_import_list"), GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
+            {
+                ImportQueueWindow.ShowWindow();
+            }
+
             if (existingPath == null)
             {
                 EditorGUILayout.HelpBox(LocalizationService.Instance.GetString("download_data_missing"), MessageType.Info);
@@ -205,7 +271,7 @@ namespace UnityEditorAssetBrowser.Views
         /// </summary>
         private void DrawBoothOpenButton(int boothItemId)
         {
-            if (GUILayout.Button(LocalizationService.Instance.GetString("open_product_page"), GUIStyleManager.Button, GUILayout.Width(150)))
+            if (GUILayout.Button(LocalizationService.Instance.GetString("open_product_page"), GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
             {
                 Application.OpenURL($"https://booth.pm/ja/items/{boothItemId}");
             }
@@ -216,7 +282,7 @@ namespace UnityEditorAssetBrowser.Views
         /// </summary>
         private void DrawSetFolderThumbnailButton(string imagePath)
         {
-            if (GUILayout.Button(LocalizationService.Instance.GetString("set_folder_thumbnail"), GUIStyleManager.Button, GUILayout.Width(150)))
+            if (GUILayout.Button(LocalizationService.Instance.GetString("set_folder_thumbnail"), GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
             {
                 DebugLogger.Log("SetFolderThumbnail button clicked");
                 string folderPath = EditorUtility.OpenFolderPanel(
@@ -308,7 +374,7 @@ namespace UnityEditorAssetBrowser.Views
             var frameRect = new Rect(
                 startRect.x,
                 startY,
-                EditorGUIUtility.currentViewWidth - 20,
+                startRect.width,
                 endY - startY + 10
             );
             EditorGUI.DrawRect(frameRect, new Color(0.5f, 0.5f, 0.5f, 0.2f));
@@ -316,35 +382,45 @@ namespace UnityEditorAssetBrowser.Views
         }
 
         /// <summary>
+        /// アイテムのサムネイルテクスチャを取得する（無ければ null）
+        /// </summary>
+        private Texture2D? GetItemTexture(IDatabaseItem item)
+        {
+            string imagePath = item.GetImagePath();
+            if (string.IsNullOrEmpty(imagePath)) return null;
+
+            // URLまたはローカルファイルパスのチェック
+            bool isUrl = imagePath.StartsWith("http://") || imagePath.StartsWith("https://");
+            if (!isUrl && !PathExistsCached(imagePath)) return null;
+
+            return ImageServices.Instance.LoadTexture(imagePath);
+        }
+
+        /// <summary>
         /// アイテム画像の描画
         /// </summary>
         /// <param name="item">表示するアイテム</param>
-        private void DrawItemImage(IDatabaseItem item)
+        /// <param name="size">描画サイズ</param>
+        private void DrawItemImage(IDatabaseItem item, float size)
         {
-            int size = GUIStyleManager.IconSize;
-            string imagePath = item.GetImagePath();
+            Texture2D? texture = GetItemTexture(item);
 
-            Texture2D? texture = null;
-            if (!string.IsNullOrEmpty(imagePath))
-            {
-                // URLまたはローカルファイルパスのチェック
-                bool isUrl = imagePath.StartsWith("http://") || imagePath.StartsWith("https://");
-                if (isUrl || PathExistsCached(imagePath))
-                {
-                    texture = ImageServices.Instance.LoadTexture(imagePath);
-                }
-            }
+            Rect imageRect = GUILayoutUtility.GetRect(size, size, GUILayout.Width(size), GUILayout.Height(size));
 
             if (texture == null)
             {
-                // 画像が無くてもアイコン枠分のレイアウトを確保し、行の崩れを防ぐ
-                GUILayout.Label(GUIContent.none, GUILayout.Width(size), GUILayout.Height(size));
+                // 画像が無くても枠分のレイアウトを確保し、崩れを防ぐ
+                if (Event.current.type == EventType.Repaint)
+                {
+                    GUI.Box(imageRect, GUIContent.none, GUIStyleManager.BoxStyle);
+                }
                 return;
             }
 
-            GUILayout.Label(texture, GUILayout.Width(size), GUILayout.Height(size));
-
-            Rect imageRect = GUILayoutUtility.GetLastRect();
+            if (Event.current.type == EventType.Repaint)
+            {
+                GUI.DrawTexture(imageRect, texture, ScaleMode.ScaleToFit);
+            }
 
             // ドラッグ開始処理
             if (Event.current.type == EventType.MouseDrag && imageRect.Contains(Event.current.mousePosition))
@@ -365,7 +441,7 @@ namespace UnityEditorAssetBrowser.Views
         {
             if (string.IsNullOrEmpty(itemPath)) return;
 
-            if (GUILayout.Button(LocalizationService.Instance.GetString("open_explorer"), GUIStyleManager.Button, GUILayout.Width(150)))
+            if (GUILayout.Button(LocalizationService.Instance.GetString("open_explorer"), GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
             {
                 DebugLogger.Log($"Opening explorer for path: {itemPath}");
                 AssetFileServices.OpenInExplorer(itemPath);
@@ -411,6 +487,10 @@ namespace UnityEditorAssetBrowser.Views
             float indentPixels = EditorGUI.indentLevel * 15f;
             float padding = 40f; // コンテナのパディングやマージン
             float viewWidth = EditorGUIUtility.currentViewWidth - indentPixels - padding;
+            if (_detailContentWidth > 0f)
+            {
+                viewWidth = Mathf.Min(viewWidth, _detailContentWidth - indentPixels - padding);
+            }
 
             float fullLabelWidth = GUIStyleManager.Label.CalcSize(new GUIContent(labelText)).x;
             float buttonWidth = 100f;
@@ -903,8 +983,8 @@ namespace UnityEditorAssetBrowser.Views
             EditorGUILayout.BeginVertical(EditorStyles.helpBox);
             EditorGUILayout.LabelField(new GUIContent(Path.GetFileName(filePath), filePath), GUIStyleManager.Label);
 
-            EditorGUILayout.BeginHorizontal();
-            if (GUILayout.Button(LocalizationService.Instance.GetString("import_file"), GUIStyleManager.Button, GUILayout.Width(100)))
+            EditorGUILayout.BeginVertical();
+            if (GUILayout.Button(LocalizationService.Instance.GetString("import_file"), GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
             {
                 string destinationFolder = EditorUtility.OpenFolderPanel(
                     LocalizationService.Instance.GetString("select_directory"),
@@ -931,16 +1011,16 @@ namespace UnityEditorAssetBrowser.Views
                 }
             }
 
-            if (GUILayout.Button(LocalizationService.Instance.GetString("open_explorer"), GUIStyleManager.Button, GUILayout.Width(120)))
+            if (GUILayout.Button(LocalizationService.Instance.GetString("open_explorer"), GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
             {
                 AssetFileServices.OpenInExplorer(filePath);
             }
 
-            if (GUILayout.Button(LocalizationService.Instance.GetString("open_default_application"), GUIStyleManager.Button, GUILayout.Width(140)))
+            if (GUILayout.Button(LocalizationService.Instance.GetString("open_default_application"), GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
             {
                 AssetFileServices.OpenWithDefaultApplication(filePath);
             }
-            EditorGUILayout.EndHorizontal();
+            EditorGUILayout.EndVertical();
             EditorGUILayout.EndVertical();
         }
 
