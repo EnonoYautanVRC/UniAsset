@@ -496,8 +496,9 @@ namespace UnityEditorAssetBrowser.Views
                 // 直接インポート: 再生ボタンは「実行」に読めるため後回しにし、
                 // そのまま取り込む向きの矢印系を優先する。
                 { "import_directly", new[] { "SceneLoadIn", "ArrowNavigationRight", "tab_next", "Animation.Play" } },
-                // 既定のアプリで開く: 鎖（Linked）は「リンク/接続」に読めるため外し、
-                // 外部で表示・編集する操作として目→編集→拡大の順に試す。
+                // 既定のアプリで開く: 組み込みに合う絵が無かったため自作アイコン
+                // （Editor/_icons/open-external.png）を優先し、これは読み込み失敗時の次点。
+                // 鎖（Linked）は「リンク/接続」に読めるため外してある。
                 { "open_default", new[] { "SceneViewVisibility", "TimelineEye", "EditCollider", "ViewToolZoom", "DefaultAsset Icon", "TextAsset Icon" } },
             };
 
@@ -520,8 +521,9 @@ namespace UnityEditorAssetBrowser.Views
                 return cached;
             }
 
-            Texture2D? icon = null;
-            if (FileActionIconCandidates.TryGetValue(action, out var candidates))
+            // 既定のアプリで開くは自作アイコンを優先する
+            Texture2D? icon = action == "open_default" ? GetOpenExternalIcon() : null;
+            if (icon == null && FileActionIconCandidates.TryGetValue(action, out var candidates))
             {
                 foreach (string candidate in candidates)
                 {
@@ -542,6 +544,72 @@ namespace UnityEditorAssetBrowser.Views
                 : new GUIContent(fallbackText, tooltip);
             _fileButtonContents[cacheKey] = content;
             return content;
+        }
+
+        // 自作「外部のアプリで開く」アイコン（箱から右上へ出る矢印）のキャッシュ。
+        // ダークテーマ用は Unity の慣習に合わせ d_ プレフィックス付きファイルを使う。
+        private static Texture2D? _openExternalIconDark;
+        private static Texture2D? _openExternalIconLight;
+        private static bool _openExternalIconLoadFailedDark;
+        private static bool _openExternalIconLoadFailedLight;
+
+        /// <summary>
+        /// 自作アイコンを Editor/_icons から読み込む。
+        /// 配置場所の解決は LocalizationService と同じくスクリプト位置基準。
+        /// 読み込めなければ null を返し、呼び出し側は組み込みアイコン／アイコン無しへ落とす。
+        /// 失敗はドメインリロードまで覚えておき、毎 OnGUI の再検索を避ける
+        /// （インポート直後などはリロードで static が初期化されるため再試行される）。
+        /// </summary>
+        private static Texture2D? GetOpenExternalIcon()
+        {
+            bool proSkin = EditorGUIUtility.isProSkin;
+            var cached = proSkin ? _openExternalIconDark : _openExternalIconLight;
+            if (cached != null) return cached;
+            if (proSkin ? _openExternalIconLoadFailedDark : _openExternalIconLoadFailedLight)
+            {
+                return null;
+            }
+
+            Texture2D? icon = null;
+            try
+            {
+                var guids = AssetDatabase.FindAssets("AssetItemView t:MonoScript");
+                var scriptPath = guids
+                    .Select(g => AssetDatabase.GUIDToAssetPath(g))
+                    .FirstOrDefault(p => p.Contains("dev.sakurayuki.uniasset")
+                        && p.EndsWith("AssetItemView.cs"));
+                var editorDir = scriptPath != null
+                    ? Path.GetDirectoryName(Path.GetDirectoryName(scriptPath))
+                    : null;
+                if (!string.IsNullOrEmpty(editorDir))
+                {
+                    string fileName = proSkin ? "d_open-external.png" : "open-external.png";
+                    string iconPath = Path.Combine(editorDir, "_icons", fileName)
+                        .Replace("\\", "/");
+                    icon = AssetDatabase.LoadAssetAtPath<Texture2D>(iconPath);
+                }
+            }
+            catch
+            {
+                icon = null;
+            }
+
+            if (icon != null)
+            {
+                if (proSkin) _openExternalIconDark = icon;
+                else _openExternalIconLight = icon;
+            }
+            else if (proSkin) _openExternalIconLoadFailedDark = true;
+            else _openExternalIconLoadFailedLight = true;
+            return icon;
+        }
+
+        /// <summary>メニュー用の「既定のアプリで開く」項目（自作アイコン付き、失敗時は文字のみ）</summary>
+        private static GUIContent OpenDefaultMenuContent()
+        {
+            string label = LocalizationService.Instance.GetString("open_default_application");
+            var icon = GetOpenExternalIcon();
+            return icon != null ? new GUIContent(label, icon) : new GUIContent(label);
         }
 
         /// <summary>ファイル行ボタンの幅（アイコンは固定、テキストフォールバックはラベル幅）</summary>
@@ -717,7 +785,7 @@ namespace UnityEditorAssetBrowser.Views
                 ImportQueueWindow.ShowWindow();
             });
             menu.AddSeparator("");
-            menu.AddItem(new GUIContent(LocalizationService.Instance.GetString("open_default_application")), false, () =>
+            menu.AddItem(OpenDefaultMenuContent(), false, () =>
             {
                 AssetFileServices.OpenWithDefaultApplication(package);
             });
@@ -1046,18 +1114,19 @@ namespace UnityEditorAssetBrowser.Views
                 "explorer",
                 LocalizationService.Instance.GetString("open_explorer"),
                 "Explorer");
-            // UnityPackage行と揃え、直接見せるのはインポートとExplorerだけ
-            var moreContent = GetFileButtonContent(
-                "more",
-                LocalizationService.Instance.GetString("more_actions") ?? "More Actions",
-                "…");
+            // txt・画像行は操作が3つだけなので、三点メニューに集約せず
+            // インポート／Explorer／既定のアプリの3アイコンボタンを直接並べる
+            var openDefaultContent = GetFileButtonContent(
+                "open_default",
+                LocalizationService.Instance.GetString("open_default_application"),
+                "↗");
             var buttonRects = new Rect[3];
             GetFileRowRects(
                 new[]
                 {
                     FileButtonWidth(importContent, importLabel),
                     FileButtonWidth(explorerContent, "Explorer"),
-                    FileButtonWidth(moreContent, "…"),
+                    FileButtonWidth(openDefaultContent, "↗"),
                 },
                 out Rect labelRect,
                 buttonRects);
@@ -1086,19 +1155,23 @@ namespace UnityEditorAssetBrowser.Views
                 OpenInExplorer(filePath);
             }
 
-            if (GUI.Button(buttonRects[2], moreContent, GUIStyleManager.IconButton))
+            if (GUI.Button(buttonRects[2], openDefaultContent, GUIStyleManager.IconButton))
             {
-                BuildOtherFileMenu(filePath).DropDown(buttonRects[2]);
+                AssetFileServices.OpenWithDefaultApplication(filePath);
             }
         }
 
         /// <summary>
-        /// UnityPackage以外のファイル行の「…」／右クリック共通メニュー（クリック時のみ生成）
+        /// UnityPackage以外のファイル行の右クリックメニュー（クリック時のみ生成）
         /// </summary>
         private static GenericMenu BuildOtherFileMenu(string filePath)
         {
             var menu = new GenericMenu();
-            menu.AddItem(new GUIContent(LocalizationService.Instance.GetString("open_default_application")), false, () =>
+            menu.AddItem(new GUIContent(LocalizationService.Instance.GetString("open_explorer")), false, () =>
+            {
+                OpenInExplorer(filePath);
+            });
+            menu.AddItem(OpenDefaultMenuContent(), false, () =>
             {
                 AssetFileServices.OpenWithDefaultApplication(filePath);
             });
