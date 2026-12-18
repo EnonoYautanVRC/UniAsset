@@ -71,6 +71,44 @@ namespace UnityEditorAssetBrowser.Services
         /// <summary>メインスレッド処理キュー</summary>
         private readonly Queue<Action> _mainThreadQueue = new Queue<Action>();
 
+        /// <summary>再描画要求の宛先ウィンドウ（UniAssetウィンドウのみ）</summary>
+        private static EditorWindow? _repaintTarget;
+
+        /// <summary>再描画要求が予約済みかどうか（1フレーム1回に集約）</summary>
+        private static int _repaintQueued;
+
+        /// <summary>
+        /// 再描画要求の宛先ウィンドウを登録する
+        /// </summary>
+        public static void RegisterRepaintTarget(EditorWindow window)
+        {
+            _repaintTarget = window;
+        }
+
+        /// <summary>
+        /// 再描画要求の宛先ウィンドウの登録を解除する
+        /// </summary>
+        public static void UnregisterRepaintTarget(EditorWindow window)
+        {
+            if (_repaintTarget == window) _repaintTarget = null;
+        }
+
+        /// <summary>
+        /// UniAssetウィンドウの再描画を要求する
+        /// フォーカス中のウィンドウ（SceneView等）には触らず、要求は1フレーム1回に集約される。
+        /// ウィンドウが登録されていない場合は何もしない。
+        /// </summary>
+        public static void RequestRepaint()
+        {
+            if (_repaintTarget == null) return;
+            if (Interlocked.Exchange(ref _repaintQueued, 1) == 1) return;
+            EditorApplication.delayCall += () =>
+            {
+                Interlocked.Exchange(ref _repaintQueued, 0);
+                if (_repaintTarget != null) _repaintTarget.Repaint();
+            };
+        }
+
         /// <summary>
         /// シングルトンインスタンスを取得
         /// インスタンスが存在しない場合は新規作成する
@@ -215,7 +253,7 @@ namespace UnityEditorAssetBrowser.Services
                         _failedImages[path] = EditorApplication.timeSinceStartup;
                     }
                     onComplete?.Invoke(null);
-                    if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
+                    RequestRepaint();
                 });
             }
         }
@@ -254,7 +292,7 @@ namespace UnityEditorAssetBrowser.Services
             onComplete?.Invoke(texture);
             
             // UI更新
-            if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
+            RequestRepaint();
         }
 
         /// <summary>
@@ -338,7 +376,7 @@ namespace UnityEditorAssetBrowser.Services
                             lock(_lockObject) { _loadingImages.Remove(url); }
                             onComplete?.Invoke(texture);
 
-                            if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
+                            RequestRepaint();
                         }
                     }
                 });
