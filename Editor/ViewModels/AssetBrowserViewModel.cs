@@ -43,6 +43,15 @@ namespace UnityEditorAssetBrowser.ViewModels
         private readonly Dictionary<string, int> _aeAssetTypeCache = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly Dictionary<string, int> _boothlmAssetTypeCache = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
+        private int _databaseGeneration;
+        private int _categoryGeneration;
+
+        /// <summary>データベース更新の世代（表示キャッシュ無効化用）</summary>
+        public int DatabaseGeneration => _databaseGeneration;
+
+        /// <summary>カテゴリ設定変更の世代（表示キャッシュ無効化用）</summary>
+        public int CategoryGeneration => _categoryGeneration;
+
         private BOOTHLMList? _currentList;
         public BOOTHLMList? CurrentList
         {
@@ -164,6 +173,16 @@ namespace UnityEditorAssetBrowser.ViewModels
         {
             _aeAssetTypeCache.Clear();
             _boothlmAssetTypeCache.Clear();
+        }
+
+        /// <summary>
+        /// カテゴリ設定が変更されたことを通知する
+        /// 分類キャッシュを破棄し、表示キャッシュ無効化用の世代を進める
+        /// </summary>
+        public void NotifyCategorySettingsChanged()
+        {
+            InvalidateCategoryAssetTypeCache();
+            _categoryGeneration++;
         }
 
         /// <summary>
@@ -440,6 +459,7 @@ namespace UnityEditorAssetBrowser.ViewModels
         )
         {
             DebugLogger.Log("UpdateDatabases called");
+            _databaseGeneration++;
             ClearListPreviewCache();
             InvalidateCategoryAssetTypeCache();
             // データベースがnullの場合は、即座に更新を完了

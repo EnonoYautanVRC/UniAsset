@@ -467,13 +467,6 @@ namespace UnityEditorAssetBrowser.Services
         }
 
         /// <summary>
-        /// 検索結果に応じてキャッシュサイズを適応的に調整
-        /// </summary>
-        public void AdaptCacheSizeToSearchResults(int searchResultCount)
-        {
-        }
-
-        /// <summary>
         /// キャッシュにテクスチャを追加
         /// </summary>
         private void AddToCache(string path, Texture2D texture)

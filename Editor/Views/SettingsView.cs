@@ -25,6 +25,7 @@ namespace UnityEditorAssetBrowser.Views
         /// 設定が変更された時に発生するイベント
         /// </summary>
         public event Action OnSettingsChanged;
+        public event Action OnCategorySettingsChanged;
 
         private Vector2 _categoryScrollPosition;
         private bool _showDatabaseSettings;
@@ -1005,6 +1006,7 @@ namespace UnityEditorAssetBrowser.Views
                     assetTypesDict[categoryKey] = newValue;
                     onAssetTypeChanged(categoryKey, newValue);
                     OnSettingsChanged?.Invoke();
+                    OnCategorySettingsChanged?.Invoke();
                 }
 
                 EditorGUILayout.EndHorizontal();

@@ -55,6 +55,10 @@ namespace UnityEditorAssetBrowser.Windows
                     window.Repaint();
                 }
             };
+            _settingsView.OnCategorySettingsChanged += () =>
+            {
+                _assetBrowserViewModel?.NotifyCategorySettingsChanged();
+            };
             DatabaseService.OnPathChanged += OnDatabasePathChanged;
         }
 
