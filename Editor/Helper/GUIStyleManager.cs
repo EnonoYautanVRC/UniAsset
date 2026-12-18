@@ -15,10 +15,12 @@ namespace UnityEditorAssetBrowser.Helper
     {
         private const string PREFS_KEY_ICON_SIZE = "UnityEditorAssetBrowser_IconSize";
         private const string PREFS_KEY_FONT_SIZE = "UnityEditorAssetBrowser_FontSize";
+        private const string PREFS_KEY_ITEM_SIZE = "UnityEditorAssetBrowser_ItemSize";
 
         private static int _currentFontSize = -1;
         private static int? _cachedIconSize;
         private static int? _cachedFontSize;
+        private static int? _cachedItemSize;
         
         private static GUIStyle? _titleStyle;
         private static GUIStyle? _boxStyle;
@@ -41,11 +43,20 @@ namespace UnityEditorAssetBrowser.Helper
         /// <summary>一覧カード（1アイテム）の既定幅</summary>
         public const int DefaultItemSize = 140;
 
+        /// <summary>一覧カード（1アイテム）の幅の下限</summary>
+        public const int MinItemSize = 80;
+
+        /// <summary>一覧カード（1アイテム）の幅の上限</summary>
+        public const int MaxItemSize = 240;
+
         /// <summary>
-        /// 一覧カード（1アイテム）の幅
-        /// 設定項目化は後段で行い、ここでは定数を返す
+        /// 一覧カード（1アイテム）の幅（設定の表示サイズで変更可能）
         /// </summary>
-        public static int ItemSize => DefaultItemSize;
+        public static int ItemSize =>
+            _cachedItemSize ??= Mathf.Clamp(
+                EditorPrefs.GetInt(PREFS_KEY_ITEM_SIZE, DefaultItemSize),
+                MinItemSize,
+                MaxItemSize);
 
         /// <summary>
         /// 現在設定されているフォントサイズ
@@ -56,6 +67,7 @@ namespace UnityEditorAssetBrowser.Helper
         {
             _cachedIconSize = null;
             _cachedFontSize = null;
+            _cachedItemSize = null;
         }
 
         /// <summary>

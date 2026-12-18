@@ -43,6 +43,7 @@
   "import_settings": "导入设置",
   "exclude_folder_settings": "排除文件夹设置",
   "icon_size": "图标大小",
+  "item_size": "项目大小",
   "font_size": "字体大小",
   "show_folder_thumbnail": "显示文件夹缩略图",
   "generate_folder_thumbnail": "生成文件夹缩略图",

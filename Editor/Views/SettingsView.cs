@@ -111,6 +111,7 @@ namespace UnityEditorAssetBrowser.Views
         private const string PREFS_KEY_IMPORT_TO_CATEGORY_FOLDER = "UnityEditorAssetBrowser_ImportToCategoryFolder";
         private const string PREFS_KEY_ICON_SIZE = "UnityEditorAssetBrowser_IconSize";
         private const string PREFS_KEY_FONT_SIZE = "UnityEditorAssetBrowser_FontSize";
+        private const string PREFS_KEY_ITEM_SIZE = "UnityEditorAssetBrowser_ItemSize";
         private const string PREFS_KEY_AUTO_SEARCH = "UnityEditorAssetBrowser_AutoSearch";
         public const string PREFS_KEY_SHOW_IMPORT_DIALOG = "UnityEditorAssetBrowser_ShowImportDialog";
 
@@ -119,6 +120,7 @@ namespace UnityEditorAssetBrowser.Views
         private bool _showSearchSettings = false;
         private readonly int[] _iconSizes = new[] { 80, 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300 };
         private readonly int[] _fontSizes = new[] { 10, 11, 12, 13, 14, 15, 16 };
+        private readonly int[] _itemSizes = new[] { 80, 100, 120, 140, 160, 180, 200, 220, 240 };
 
         // 初期設定リスト（abc順）
         private static readonly List<string> _allDefaultExcludeFolders = ExcludeFolderService.GetAllDefaultExcludeFolders()
@@ -480,6 +482,23 @@ namespace UnityEditorAssetBrowser.Views
                 if (newIconSizeIndex != iconSizeIndex)
                 {
                     EditorPrefs.SetInt(PREFS_KEY_ICON_SIZE, _iconSizes[newIconSizeIndex]);
+                    GUIStyleManager.InvalidatePreferenceCache();
+                    OnSettingsChanged?.Invoke();
+                }
+                EditorGUILayout.EndHorizontal();
+
+                // アイテムサイズ設定（一覧カード1件あたりの幅）
+                int currentItemSize = EditorPrefs.GetInt(PREFS_KEY_ITEM_SIZE, GUIStyleManager.DefaultItemSize);
+                int itemSizeIndex = GetClosestIndex(_itemSizes, currentItemSize);
+
+                EditorGUILayout.BeginHorizontal();
+                EditorGUILayout.LabelField(LocalizationService.Instance.GetString("item_size"), GUIStyleManager.Label, GUILayout.Width(120));
+                int newItemSizeIndex = Mathf.RoundToInt(GUILayout.HorizontalSlider(itemSizeIndex, 0, _itemSizes.Length - 1));
+                EditorGUILayout.LabelField($"{_itemSizes[newItemSizeIndex]}px", GUIStyleManager.Label, GUILayout.Width(50));
+
+                if (newItemSizeIndex != itemSizeIndex)
+                {
+                    EditorPrefs.SetInt(PREFS_KEY_ITEM_SIZE, _itemSizes[newItemSizeIndex]);
                     GUIStyleManager.InvalidatePreferenceCache();
                     OnSettingsChanged?.Invoke();
                 }

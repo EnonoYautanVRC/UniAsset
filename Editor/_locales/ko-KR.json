@@ -43,6 +43,7 @@
   "import_settings": "임포트 설정",
   "exclude_folder_settings": "제외 폴더 설정",
   "icon_size": "아이콘 크기",
+  "item_size": "아이템 크기",
   "font_size": "폰트 크기",
   "show_folder_thumbnail": "폴더 썸네일 표시",
   "generate_folder_thumbnail": "폴더 썸네일 생성",
