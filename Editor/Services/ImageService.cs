@@ -50,6 +50,9 @@ namespace UnityEditorAssetBrowser.Services
         /// </summary>
         public Dictionary<string, Texture2D> ImageCache { get; } = new Dictionary<string, Texture2D>();
 
+        /// <summary>キャッシュ登録時のテクスチャサイズ（破棄済みでも使用量会計を戻すため保持）</summary>
+        private readonly Dictionary<string, long> _cacheSizes = new Dictionary<string, long>();
+
         /// <summary>LRU管理用のアクセス順序</summary>
         private readonly LinkedList<string> _accessOrder = new LinkedList<string>();
 
@@ -145,37 +148,52 @@ namespace UnityEditorAssetBrowser.Services
         /// <returns>読み込まれたテクスチャ（読み込みに失敗した場合はnull）</returns>
         public Texture2D? LoadTexture(string path)
         {
-            if (string.IsNullOrEmpty(path)) return _placeholderTexture;
+            if (string.IsNullOrEmpty(path)) return GetPlaceholderTexture();
 
             lock (_lockObject)
             {
-                if (ImageCache.TryGetValue(path, out var cachedTexture))
+                if (TryGetLiveCachedTexture(path, out var cachedTexture))
                 {
                     // LRU更新
                     UpdateAccessOrder(path);
-                    // 頻繁に出力されるためコメントアウト
-                    // DebugLogger.Log($"Cache hit: {path}");
                     return cachedTexture;
                 }
 
                 // 既に読み込み中の場合はプレースホルダーを返す
                 if (_loadingImages.Contains(path))
                 {
-                    // DebugLogger.Log($"Cache miss (loading): {path}");
-                    return _placeholderTexture;
+                    return GetPlaceholderTexture();
                 }
-                
-                // DebugLogger.Log($"Cache miss (new load): {path}");
-            }
-
-            // URLの場合は非同期読み込みを開始してプレースホルダーを返す
-            if (path.StartsWith("http://") || path.StartsWith("https://"))
-            {
-                LoadTextureAsync(path, priority: 1);
-                return _placeholderTexture;
             }
 
             LoadTextureAsync(path, priority: 1);
+            return GetPlaceholderTexture();
+        }
+
+        /// <summary>
+        /// 生存しているキャッシュ済みテクスチャを取得する（_lockObject 保持中に呼ぶこと）
+        /// UnloadUnusedAssets 等で破棄されたテクスチャ（fake null）が残っていた場合は
+        /// エントリを破棄して false を返し、呼び出し側で再読み込みへ回す
+        /// </summary>
+        private bool TryGetLiveCachedTexture(string path, out Texture2D? texture)
+        {
+            texture = null;
+            if (!ImageCache.TryGetValue(path, out var cachedTexture)) return false;
+            if (cachedTexture == null)
+            {
+                RemoveFromCache(path);
+                return false;
+            }
+            texture = cachedTexture;
+            return true;
+        }
+
+        /// <summary>
+        /// プレースホルダーテクスチャを取得する（破棄されていたら再生成）
+        /// </summary>
+        private Texture2D? GetPlaceholderTexture()
+        {
+            if (_placeholderTexture == null) InitializePlaceholder();
             return _placeholderTexture;
         }
 
@@ -352,8 +370,8 @@ namespace UnityEditorAssetBrowser.Services
 
             lock (_lockObject)
             {
-                // 既にキャッシュに存在する場合
-                if (ImageCache.TryGetValue(path, out var cachedTexture))
+                // 既にキャッシュに存在する場合（破棄済みならエントリを捨てて再読み込みへ）
+                if (TryGetLiveCachedTexture(path, out var cachedTexture))
                 {
                     UpdateAccessOrder(path);
                     onComplete?.Invoke(cachedTexture);
@@ -446,6 +464,7 @@ namespace UnityEditorAssetBrowser.Services
                 }
 
                 ImageCache.Clear();
+                _cacheSizes.Clear();
                 _accessOrder.Clear();
                 _nodeMap.Clear();
                 _currentVisibleImages.Clear();
@@ -516,14 +535,11 @@ namespace UnityEditorAssetBrowser.Services
                 {
                     newVisibleImages.Add(imagePath);
 
-                    bool needLoad = false;
+                    bool needLoad;
                     lock (_lockObject)
                     {
-                        // まだキャッシュにない場合のみ読み込み
-                        if (!ImageCache.ContainsKey(imagePath))
-                        {
-                            needLoad = true;
-                        }
+                        // キャッシュにない、または破棄済み（fake null）の場合のみ読み込み
+                        needLoad = !TryGetLiveCachedTexture(imagePath, out _);
                     }
 
                     if (needLoad)
@@ -554,6 +570,10 @@ namespace UnityEditorAssetBrowser.Services
         /// </summary>
         private void AddToCache(string path, Texture2D texture)
         {
+            // ウィンドウを閉じている間の UnloadUnusedAssets で破棄され、
+            // fake null のままキャッシュに残ってサムネが消えるのを防ぐ。
+            // 明示的な DestroyImmediate（eviction / ClearCache）は従来どおり効く
+            texture.hideFlags = HideFlags.DontUnloadUnusedAsset;
             long textureSize = Profiler.GetRuntimeMemorySizeLong(texture);
 
             lock (_lockObject)
@@ -568,6 +588,7 @@ namespace UnityEditorAssetBrowser.Services
 
                 var node = _accessOrder.AddLast(path);
                 ImageCache[path] = texture;
+                _cacheSizes[path] = textureSize;
                 
                 _nodeMap[path] = node;
                 _currentCacheMemoryUsage += textureSize;
@@ -609,13 +630,20 @@ namespace UnityEditorAssetBrowser.Services
         {
             if (ImageCache.TryGetValue(path, out var texture))
             {
-                // DebugLogger.Log($"Removing from cache: {path}");
+                // 登録時のサイズで会計を戻す（破棄済み fake null でも減算漏れしない）
+                if (_cacheSizes.TryGetValue(path, out var storedSize))
+                {
+                    _currentCacheMemoryUsage -= storedSize;
+                    _cacheSizes.Remove(path);
+                }
+                else if (texture != null)
+                {
+                    _currentCacheMemoryUsage -= Profiler.GetRuntimeMemorySizeLong(texture);
+                }
+                if (_currentCacheMemoryUsage < 0) _currentCacheMemoryUsage = 0;
+
                 if (texture != null)
                 {
-                    long textureSize = Profiler.GetRuntimeMemorySizeLong(texture);
-                    _currentCacheMemoryUsage -= textureSize;
-                    if (_currentCacheMemoryUsage < 0) _currentCacheMemoryUsage = 0;
-                    
                     UnityEngine.Object.DestroyImmediate(texture);
                 }
                 ImageCache.Remove(path);
@@ -632,7 +660,11 @@ namespace UnityEditorAssetBrowser.Services
         {
             if (_placeholderTexture != null) return;
 
-            _placeholderTexture = new Texture2D(100, 100);
+            _placeholderTexture = new Texture2D(100, 100)
+            {
+                // 生成テクスチャと同じく UnloadUnusedAssets での破棄を防ぐ
+                hideFlags = HideFlags.DontUnloadUnusedAsset
+            };
             var pixels = new Color32[100 * 100];
             
             for (int y = 0; y < 100; y++)

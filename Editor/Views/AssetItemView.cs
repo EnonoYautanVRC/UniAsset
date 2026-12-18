@@ -44,9 +44,11 @@ namespace UnityEditorAssetBrowser.Views
         private bool PathExistsCached(string path)
         {
             if (string.IsNullOrEmpty(path)) return false;
-            if (_pathExistsCache.TryGetValue(path, out var exists)) return exists;
-            exists = Directory.Exists(path) || File.Exists(path);
-            _pathExistsCache[path] = exists;
+            // true のみキャッシュする。false を固定すると一時的な stat 失敗や
+            // 後からファイルが置かれた場合に、無効化まで表示が戻らなくなる
+            if (_pathExistsCache.ContainsKey(path)) return true;
+            bool exists = Directory.Exists(path) || File.Exists(path);
+            if (exists) _pathExistsCache[path] = true;
             return exists;
         }
 
@@ -319,30 +321,39 @@ namespace UnityEditorAssetBrowser.Views
         /// <param name="item">表示するアイテム</param>
         private void DrawItemImage(IDatabaseItem item)
         {
+            int size = GUIStyleManager.IconSize;
             string imagePath = item.GetImagePath();
-            if (string.IsNullOrEmpty(imagePath)) return;
 
-            // URLまたはローカルファイルパスのチェック
-            bool isUrl = imagePath.StartsWith("http://") || imagePath.StartsWith("https://");
-            if (isUrl || PathExistsCached(imagePath))
+            Texture2D? texture = null;
+            if (!string.IsNullOrEmpty(imagePath))
             {
-                var texture = ImageServices.Instance.LoadTexture(imagePath);
-                if (texture == null) return;
-
-                int size = GUIStyleManager.IconSize;
-                GUILayout.Label(texture, GUILayout.Width(size), GUILayout.Height(size));
-
-                Rect imageRect = GUILayoutUtility.GetLastRect();
-                
-                // ドラッグ開始処理
-                if (Event.current.type == EventType.MouseDrag && imageRect.Contains(Event.current.mousePosition))
+                // URLまたはローカルファイルパスのチェック
+                bool isUrl = imagePath.StartsWith("http://") || imagePath.StartsWith("https://");
+                if (isUrl || PathExistsCached(imagePath))
                 {
-                    DragAndDrop.PrepareStartDrag();
-                    DragAndDrop.SetGenericData("ImportQueue_DatabaseItem", item);
-                    DragAndDrop.objectReferences = new UnityEngine.Object[0];
-                    DragAndDrop.StartDrag(item.GetTitle());
-                    Event.current.Use();
+                    texture = ImageServices.Instance.LoadTexture(imagePath);
                 }
+            }
+
+            if (texture == null)
+            {
+                // 画像が無くてもアイコン枠分のレイアウトを確保し、行の崩れを防ぐ
+                GUILayout.Label(GUIContent.none, GUILayout.Width(size), GUILayout.Height(size));
+                return;
+            }
+
+            GUILayout.Label(texture, GUILayout.Width(size), GUILayout.Height(size));
+
+            Rect imageRect = GUILayoutUtility.GetLastRect();
+
+            // ドラッグ開始処理
+            if (Event.current.type == EventType.MouseDrag && imageRect.Contains(Event.current.mousePosition))
+            {
+                DragAndDrop.PrepareStartDrag();
+                DragAndDrop.SetGenericData("ImportQueue_DatabaseItem", item);
+                DragAndDrop.objectReferences = new UnityEngine.Object[0];
+                DragAndDrop.StartDrag(item.GetTitle());
+                Event.current.Use();
             }
         }
 
