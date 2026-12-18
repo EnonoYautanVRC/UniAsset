@@ -7,7 +7,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEditor;
@@ -71,6 +70,17 @@ namespace UnityEditorAssetBrowser.Services
         /// <summary>メインスレッド処理キュー</summary>
         private readonly Queue<Action> _mainThreadQueue = new Queue<Action>();
 
+        /// <summary>キュー処理が EditorApplication.update に購読中かどうか（_queueLock で保護）</summary>
+        private bool _queueProcessingSubscribed;
+
+        /// <summary>メインスレッドの SynchronizationContext（購読切替をメインスレッドで行うため）</summary>
+        private readonly SynchronizationContext? _mainThreadContext;
+
+        private ImageServices()
+        {
+            _mainThreadContext = SynchronizationContext.Current;
+        }
+
         /// <summary>再描画要求の宛先ウィンドウ（UniAssetウィンドウのみ）</summary>
         private static EditorWindow? _repaintTarget;
 
@@ -121,7 +131,7 @@ namespace UnityEditorAssetBrowser.Services
                 {
                     instance = new ImageServices();
                     instance.InitializePlaceholder();
-                    EditorApplication.update += instance.ProcessMainThreadQueue;
+                    // キュー処理の購読は enqueue 時に行い、空になったら解除する
                 }
                 return instance;
             }
@@ -170,14 +180,47 @@ namespace UnityEditorAssetBrowser.Services
         }
 
         /// <summary>
+        /// メインスレッドで実行する処理をキューへ追加し、必要ならキュー処理を開始する
+        /// キュー自体はロックで保護されるため別スレッドから呼んでもよいが、
+        /// EditorApplication.update の購読切替はメインスレッドで行う
+        /// </summary>
+        private void EnqueueMainThreadAction(Action action)
+        {
+            lock (_queueLock)
+            {
+                _mainThreadQueue.Enqueue(action);
+            }
+            EnsureQueueProcessingSubscribed();
+        }
+
+        private void EnsureQueueProcessingSubscribed()
+        {
+            if (_mainThreadContext != null
+                && SynchronizationContext.Current != _mainThreadContext)
+            {
+                _mainThreadContext.Post(_ => EnsureQueueProcessingSubscribed(), null);
+                return;
+            }
+
+            lock (_queueLock)
+            {
+                if (_queueProcessingSubscribed || _mainThreadQueue.Count == 0) return;
+                _queueProcessingSubscribed = true;
+            }
+            EditorApplication.update += ProcessMainThreadQueue;
+        }
+
+        /// <summary>
         /// メインスレッドキューの処理
+        /// キューが空になったら EditorApplication.update の購読を解除する
         /// </summary>
         private void ProcessMainThreadQueue()
         {
             var processCount = 0;
-            var stopwatch = Stopwatch.StartNew();
+            double startTime = EditorApplication.timeSinceStartup;
             while (processCount < MAX_MAIN_THREAD_ACTIONS_PER_FRAME &&
-                   stopwatch.Elapsed.TotalMilliseconds < MAX_MAIN_THREAD_MILLISECONDS)
+                   EditorApplication.timeSinceStartup - startTime
+                       < MAX_MAIN_THREAD_MILLISECONDS / 1000.0)
             {
                 Action? action = null;
                 lock (_queueLock)
@@ -193,6 +236,13 @@ namespace UnityEditorAssetBrowser.Services
                 action.Invoke();
                 processCount++;
             }
+
+            lock (_queueLock)
+            {
+                if (_mainThreadQueue.Count > 0 || !_queueProcessingSubscribed) return;
+                _queueProcessingSubscribed = false;
+            }
+            EditorApplication.update -= ProcessMainThreadQueue;
         }
 
         /// <summary>
@@ -213,19 +263,16 @@ namespace UnityEditorAssetBrowser.Services
                 var bytes = await Task.Run(() => File.ReadAllBytes(path));
                 
                 // メインスレッドでテクスチャ作成
-                lock (_queueLock)
-                {
-                    _mainThreadQueue.Enqueue(() => {
-                        try
-                        {
-                            CreateTextureFromBytesSync(path, bytes, onComplete);
-                        }
-                        finally
-                        {
-                            _fileReadSemaphore.Release();
-                        }
-                    });
-                }
+                EnqueueMainThreadAction(() => {
+                    try
+                    {
+                        CreateTextureFromBytesSync(path, bytes, onComplete);
+                    }
+                    finally
+                    {
+                        _fileReadSemaphore.Release();
+                    }
+                });
                 // Keep the slot until texture creation releases the source byte array. This
                 // prevents fast disks from filling the main-thread queue with image buffers.
                 releaseOnWorker = false;
@@ -243,19 +290,16 @@ namespace UnityEditorAssetBrowser.Services
 
         private void EnqueueLoadFailure(string path, Action<Texture2D?>? onComplete)
         {
-            lock (_queueLock)
+            EnqueueMainThreadAction(() =>
             {
-                _mainThreadQueue.Enqueue(() =>
+                lock (_lockObject)
                 {
-                    lock (_lockObject)
-                    {
-                        _loadingImages.Remove(path);
-                        _failedImages[path] = EditorApplication.timeSinceStartup;
-                    }
-                    onComplete?.Invoke(null);
-                    RequestRepaint();
-                });
-            }
+                    _loadingImages.Remove(path);
+                    _failedImages[path] = EditorApplication.timeSinceStartup;
+                }
+                onComplete?.Invoke(null);
+                RequestRepaint();
+            });
         }
 
         /// <summary>
@@ -351,36 +395,33 @@ namespace UnityEditorAssetBrowser.Services
         private void LoadUrlImage(string url, Action<Texture2D?>? onComplete)
         {
             // DebugLogger.Log($"Async load started (URL): {url}");
-            lock (_queueLock)
+            EnqueueMainThreadAction(async () =>
             {
-                _mainThreadQueue.Enqueue(async () =>
+                using (var uwr = UnityWebRequestTexture.GetTexture(url))
                 {
-                    using (var uwr = UnityWebRequestTexture.GetTexture(url))
+                    var op = uwr.SendWebRequest();
+                    while (!op.isDone) await Task.Yield();
+
+                    if (uwr.result != UnityWebRequest.Result.Success)
                     {
-                        var op = uwr.SendWebRequest();
-                        while (!op.isDone) await Task.Yield();
-
-                        if (uwr.result != UnityWebRequest.Result.Success)
-                        {
-                            DebugLogger.LogWarning($"Failed to download image: {url}\n{uwr.error}");
-                            lock(_lockObject) { _loadingImages.Remove(url); }
-                            onComplete?.Invoke(null);
-                        }
-                        else
-                        {
-                            var texture = DownloadHandlerTexture.GetContent(uwr);
-                            if (texture != null)
-                            {
-                                AddToCache(url, texture);
-                            }
-                            lock(_lockObject) { _loadingImages.Remove(url); }
-                            onComplete?.Invoke(texture);
-
-                            RequestRepaint();
-                        }
+                        DebugLogger.LogWarning($"Failed to download image: {url}\n{uwr.error}");
+                        lock(_lockObject) { _loadingImages.Remove(url); }
+                        onComplete?.Invoke(null);
                     }
-                });
-            }
+                    else
+                    {
+                        var texture = DownloadHandlerTexture.GetContent(uwr);
+                        if (texture != null)
+                        {
+                            AddToCache(url, texture);
+                        }
+                        lock(_lockObject) { _loadingImages.Remove(url); }
+                        onComplete?.Invoke(texture);
+
+                        RequestRepaint();
+                    }
+                }
+            });
         }
 
         /// <summary>
@@ -421,6 +462,10 @@ namespace UnityEditorAssetBrowser.Services
         {
             try
             {
+                lock (_queueLock)
+                {
+                    _queueProcessingSubscribed = false;
+                }
                 EditorApplication.update -= ProcessMainThreadQueue;
                 ClearCache();
                 
