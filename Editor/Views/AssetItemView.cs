@@ -483,18 +483,22 @@ namespace UnityEditorAssetBrowser.Views
         private static readonly Dictionary<string, string[]> FileActionIconCandidates =
             new Dictionary<string, string[]>
             {
-                // インポート: ダウンロード系 → パッケージ系
+                // インポート: 箱へ入る矢印（実機で意味が合うと確認済み）→ パッケージ系
                 { "import", new[] { "Download-Available", "Import", "Package Manager", "SaveAs" } },
-                // インポートリストに追加: プラス系
-                { "add_to_list", new[] { "CreateAddNew", "Toolbar Plus", "Add-Button" } },
-                // Explorerで開く: フォルダ系
+                // インポートリストに追加: 素直なプラスを最優先（新規作成系は意味が広すぎる）
+                { "add_to_list", new[] { "Toolbar Plus", "CreateAddNew", "Add-Button" } },
+                // Explorerで開く: 開いたフォルダ（実機で意味が合うと確認済み）
                 { "explorer", new[] { "FolderOpened Icon", "Folder Icon", "Project" } },
-                // カテゴリ配下へインポート: ラベル/フォルダ系（Explorerの開いたフォルダと区別）
-                { "import_under_category", new[] { "AssetLabel Icon", "FilterByLabel", "Folder Icon" } },
-                // 直接インポート: 再生/前進系（通常インポートのダウンロード系と区別）
-                { "import_directly", new[] { "Animation.Play", "PlayButton", "Forward" } },
-                // 既定のアプリで開く: リンク/既定アセット系
-                { "open_default", new[] { "Linked", "DefaultAsset Icon", "TextAsset Icon" } },
+                // カテゴリ配下へインポート: 入れ先のフォルダを主役にし、
+                // Explorerの「開いたフォルダ」とは閉じたフォルダで区別する。
+                // ラベル系はフォルダが取れない場合の次点。
+                { "import_under_category", new[] { "Folder Icon", "FilterByLabel", "AssetLabel Icon" } },
+                // 直接インポート: 再生ボタンは「実行」に読めるため後回しにし、
+                // そのまま取り込む向きの矢印系を優先する。
+                { "import_directly", new[] { "SceneLoadIn", "ArrowNavigationRight", "tab_next", "Animation.Play" } },
+                // 既定のアプリで開く: 鎖（Linked）は「リンク/接続」に読めるため外し、
+                // 外部で表示・編集する操作として目→編集→拡大の順に試す。
+                { "open_default", new[] { "SceneViewVisibility", "TimelineEye", "EditCollider", "ViewToolZoom", "DefaultAsset Icon", "TextAsset Icon" } },
             };
 
         /// <summary>ファイル行ボタン用 GUIContent のキャッシュ（キー: 操作:テーマ:ツールチップ）</summary>
@@ -635,7 +639,7 @@ namespace UnityEditorAssetBrowser.Views
             var directlyContent = GetFileButtonContent(
                 "import_directly",
                 LocalizationService.Instance.GetString("import_directly"),
-                "▶");
+                "→");
             var openDefaultContent = GetFileButtonContent(
                 "open_default",
                 LocalizationService.Instance.GetString("open_default_application"),
@@ -646,7 +650,7 @@ namespace UnityEditorAssetBrowser.Views
                 {
                     FileButtonWidth(importContent, importLabel),
                     FileButtonWidth(underCategoryContent, "▦"),
-                    FileButtonWidth(directlyContent, "▶"),
+                    FileButtonWidth(directlyContent, "→"),
                     FileButtonWidth(addListContent, "+"),
                     FileButtonWidth(explorerContent, "Explorer"),
                     FileButtonWidth(openDefaultContent, "↗"),
