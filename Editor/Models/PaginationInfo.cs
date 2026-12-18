@@ -49,8 +49,15 @@ namespace UnityEditorAssetBrowser.Models
         /// <param name="items">全アイテムのリスト</param>
         /// <returns>計算された総ページ数（最小値は1）</returns>
         public int GetTotalPages(List<IDatabaseItem> items)
+            => GetTotalPages(items.Count);
+
+        /// <summary>
+        /// 総ページ数をアイテム数から計算
+        /// </summary>
+        /// <param name="totalItems">全アイテム数</param>
+        /// <returns>計算された総ページ数（最小値は1）</returns>
+        public int GetTotalPages(int totalItems)
         {
-            int totalItems = items.Count;
             return Mathf.Max(1, Mathf.CeilToInt((float)totalItems / ItemsPerPage));
         }
 

@@ -194,7 +194,7 @@ namespace UnityEditorAssetBrowser.Views
             // リスト選択画面ではページネーションを表示しない
             if (!(_paginationViewModel.SelectedTab == 4 && _assetBrowserViewModel.CurrentList == null))
             {
-                _paginationView.DrawPaginationButtons();
+                _paginationView.DrawPaginationButtons(totalItems.Count);
             }
             
             GUILayout.EndVertical();

@@ -63,6 +63,14 @@ namespace UnityEditorAssetBrowser.ViewModels
             => _paginationInfo.GetTotalPages(items);
 
         /// <summary>
+        /// 総ページ数をアイテム数から取得
+        /// </summary>
+        /// <param name="totalItems">全アイテム数</param>
+        /// <returns>総ページ数（アイテム数が0の場合は1）</returns>
+        public int GetTotalPages(int totalItems)
+            => _paginationInfo.GetTotalPages(totalItems);
+
+        /// <summary>
         /// 現在のページのアイテムを取得
         /// </summary>
         /// <param name="items">アイテムリスト</param>
