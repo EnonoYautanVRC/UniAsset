@@ -25,6 +25,7 @@ namespace UnityEditorAssetBrowser.Helper
         private static GUIStyle? _titleStyle;
         private static GUIStyle? _boxStyle;
         private static GUIStyle? _labelStyle;
+        private static GUIStyle? _ellipsisLabelStyle;
         private static GUIStyle? _boldLabelStyle;
         private static GUIStyle? _wordWrappedLabelStyle;
         private static GUIStyle? _boldWordWrappedLabelStyle;
@@ -86,6 +87,7 @@ namespace UnityEditorAssetBrowser.Helper
                 _titleStyle = null;
                 _boxStyle = null;
                 _labelStyle = null;
+                _ellipsisLabelStyle = null;
                 _boldLabelStyle = null;
                 _wordWrappedLabelStyle = null;
                 _boldWordWrappedLabelStyle = null;
@@ -111,6 +113,24 @@ namespace UnityEditorAssetBrowser.Helper
                     fontSize = _currentFontSize
                 };
                 return _labelStyle;
+            }
+        }
+
+        /// <summary>
+        /// 1行で省略表示するラベルスタイル（ファイル行用。全文はツールチップで出す）
+        /// </summary>
+        public static GUIStyle EllipsisLabel
+        {
+            get
+            {
+                EnsureStyles();
+                _ellipsisLabelStyle ??= new GUIStyle(EditorStyles.label)
+                {
+                    fontSize = _currentFontSize,
+                    clipping = TextClipping.Ellipsis,
+                    wordWrap = false
+                };
+                return _ellipsisLabelStyle;
             }
         }
 
