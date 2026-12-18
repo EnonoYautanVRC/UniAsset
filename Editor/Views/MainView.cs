@@ -70,6 +70,23 @@ namespace UnityEditorAssetBrowser.Views
         private int _cachedPage = -1;
         private int _cachedItemsPerPage = -1;
 
+        // カラム区切り（スプリッター）
+        private const string PREFS_KEY_DETAIL_WIDTH = "UnityEditorAssetBrowser_DetailColumnWidth";
+        private const float SplitterWidth = 6f;
+        private const float MinLeftColumnWidth = 320f;
+        private const float MinRightColumnWidth = 260f;
+        private const float MaxRightColumnWidth = 720f;
+        private float? _detailColumnWidth;
+        private bool _draggingSplitter;
+        private float _splitterDragStartX;
+        private float _splitterDragStartWidth;
+
+        // 表示数の自動調整
+        private const int MinItemsPerPage = 6;
+        private const int MaxItemsPerPage = 120;
+        private const float GridSpacing = 8f;
+        private float _headerBottom;
+
         /// <summary>
         /// コンストラクタ
         /// </summary>
@@ -138,6 +155,13 @@ namespace UnityEditorAssetBrowser.Views
 
             // ヘッダー2段目: 検索 + 件数（件数は前回計算分。検索直後は次フレームで追従）
             _searchView.DrawSearchField(isListSelection ? null : _cachedItems?.Count);
+
+            // 一覧に使える高さの計算用に、ヘッダー下端を実測しておく
+            // （詳細検索の開閉で高さが変わるため固定値にしない）
+            if (Event.current.type == EventType.Repaint)
+            {
+                _headerBottom = GUILayoutUtility.GetLastRect().yMax;
+            }
 
             if (IsItemCacheDirty())
             {
@@ -223,25 +247,34 @@ namespace UnityEditorAssetBrowser.Views
                 return;
             }
 
-            PreparePageItems(totalItems);
-            EnsureSelection();
-
             float viewWidth = windowSize.x > 0f ? windowSize.x : EditorGUIUtility.currentViewWidth;
             bool twoColumn = viewWidth >= 760f;
-            float rightWidth = Mathf.Clamp(viewWidth * 0.36f, 300f, 460f);
-            float leftWidth = twoColumn ? viewWidth - rightWidth - 12f : viewWidth - 12f;
+            float rightWidth = GetDetailColumnWidth(viewWidth);
+            float leftWidth = twoColumn
+                ? viewWidth - rightWidth - SplitterWidth - 12f
+                : viewWidth - 12f;
+            float listHeight = twoColumn
+                ? EstimateListHeight(windowSize.y)
+                : Mathf.Max(200f, windowSize.y * 0.45f);
+
+            // ウィンドウに収まる件数へ表示数を合わせる（一覧画面のみ。
+            // リスト選択画面は上で return 済みなので影響しない）
+            UpdateItemsPerPage(leftWidth, listHeight);
+
+            PreparePageItems(totalItems);
+            EnsureSelection();
 
             if (twoColumn)
             {
                 EditorGUILayout.BeginHorizontal(GUILayout.ExpandHeight(true));
                 DrawListColumn(leftWidth, expandHeight: true, fixedHeight: 0f);
+                DrawSplitter(viewWidth);
                 DrawDetailColumn(rightWidth, expandHeight: true, fixedHeight: 0f);
                 EditorGUILayout.EndHorizontal();
             }
             else
             {
                 // 狭幅では縦積み（一覧を上、詳細を下）
-                float listHeight = Mathf.Max(200f, windowSize.y * 0.45f);
                 EditorGUILayout.BeginVertical(GUILayout.ExpandHeight(true));
                 DrawListColumn(leftWidth, expandHeight: false, fixedHeight: listHeight);
                 DrawDetailColumn(leftWidth, expandHeight: true, fixedHeight: 0f);
@@ -249,6 +282,126 @@ namespace UnityEditorAssetBrowser.Views
             }
 
             _paginationView.DrawPaginationButtons(totalItems.Count);
+        }
+
+        /// <summary>
+        /// 詳細カラム幅（保存済みのドラッグ結果、無ければ従来の割合計算）
+        /// 左カラムの最小幅を割らない範囲にクランプする
+        /// </summary>
+        private float GetDetailColumnWidth(float viewWidth)
+        {
+            _detailColumnWidth ??= EditorPrefs.HasKey(PREFS_KEY_DETAIL_WIDTH)
+                ? EditorPrefs.GetFloat(PREFS_KEY_DETAIL_WIDTH)
+                : Mathf.Clamp(viewWidth * 0.36f, 300f, 460f);
+            float maxRight = Mathf.Min(
+                MaxRightColumnWidth,
+                viewWidth - MinLeftColumnWidth - SplitterWidth - 12f);
+            return Mathf.Clamp(_detailColumnWidth.Value, MinRightColumnWidth, Mathf.Max(MinRightColumnWidth, maxRight));
+        }
+
+        /// <summary>
+        /// カラム区切りのドラッグハンドル
+        /// </summary>
+        private void DrawSplitter(float viewWidth)
+        {
+            Rect rect = GUILayoutUtility.GetRect(
+                SplitterWidth, 0f,
+                GUILayout.Width(SplitterWidth), GUILayout.ExpandHeight(true));
+            EditorGUIUtility.AddCursorRect(rect, MouseCursor.ResizeHorizontal);
+
+            if (Event.current.type == EventType.Repaint)
+            {
+                Color line = EditorGUIUtility.isProSkin
+                    ? new Color(0f, 0f, 0f, 0.45f)
+                    : new Color(0f, 0f, 0f, 0.2f);
+                EditorGUI.DrawRect(
+                    new Rect(rect.x + (rect.width - 1f) / 2f, rect.y, 1f, rect.height), line);
+            }
+
+            int controlId = GUIUtility.GetControlID("UniAssetSplitter".GetHashCode(), FocusType.Passive);
+            switch (Event.current.type)
+            {
+                case EventType.MouseDown:
+                    if (Event.current.button == 0 && rect.Contains(Event.current.mousePosition))
+                    {
+                        _draggingSplitter = true;
+                        _splitterDragStartX = Event.current.mousePosition.x;
+                        _splitterDragStartWidth = GetDetailColumnWidth(viewWidth);
+                        GUIUtility.hotControl = controlId;
+                        Event.current.Use();
+                    }
+                    break;
+                case EventType.MouseDrag:
+                    if (_draggingSplitter && GUIUtility.hotControl == controlId)
+                    {
+                        float maxRight = Mathf.Min(
+                            MaxRightColumnWidth,
+                            viewWidth - MinLeftColumnWidth - SplitterWidth - 12f);
+                        _detailColumnWidth = Mathf.Clamp(
+                            _splitterDragStartWidth - (Event.current.mousePosition.x - _splitterDragStartX),
+                            MinRightColumnWidth,
+                            Mathf.Max(MinRightColumnWidth, maxRight));
+                        Event.current.Use();
+                        if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
+                    }
+                    break;
+                case EventType.MouseUp:
+                    if (_draggingSplitter && GUIUtility.hotControl == controlId)
+                    {
+                        _draggingSplitter = false;
+                        GUIUtility.hotControl = 0;
+                        if (_detailColumnWidth.HasValue)
+                        {
+                            EditorPrefs.SetFloat(PREFS_KEY_DETAIL_WIDTH, _detailColumnWidth.Value);
+                        }
+                        Event.current.Use();
+                    }
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// 一覧カラムに使える高さの見積もり
+        /// （ウィンドウ高さ − 実測ヘッダー − ページネーションバー − 余白）
+        /// </summary>
+        private float EstimateListHeight(float windowHeight)
+        {
+            float header = _headerBottom > 0f ? _headerBottom : 96f;
+            const float paginationHeight = 30f;
+            float height = windowHeight - header - paginationHeight - 8f;
+            // リスト表示中の「戻る」ボタン分
+            if (_paginationViewModel.SelectedTab == 4 && _assetBrowserViewModel.CurrentList != null)
+            {
+                height -= 34f;
+            }
+            return Mathf.Max(120f, height);
+        }
+
+        /// <summary>
+        /// 一覧カラムの実寸とアイテムサイズから列数×行数を計算し、
+        /// 1ページの表示数をスクロールなしで収まる件数に合わせる
+        /// </summary>
+        private void UpdateItemsPerPage(float leftWidth, float listHeight)
+        {
+            float itemSize = GUIStyleManager.ItemSize;
+            // スクロールバー分は常時差し引く（表示有無で幅が変わって振動しないように）
+            float availableWidth = leftWidth - 24f;
+            int columns = Mathf.Max(1,
+                Mathf.FloorToInt((availableWidth + GridSpacing) / (itemSize + GridSpacing)));
+            // カード高さは DrawItemCard の計算と同じ（サムネ + タイトル2行 + 作者1行 + 余白）
+            float cardHeight = itemSize + 4f + EditorGUIUtility.singleLineHeight * 3f;
+            int rows = Mathf.Max(1,
+                Mathf.FloorToInt(listHeight / (cardHeight + GridSpacing)));
+            int itemsPerPage = Mathf.Clamp(columns * rows, MinItemsPerPage, MaxItemsPerPage);
+
+            int current = _paginationViewModel.ItemsPerPage;
+            if (itemsPerPage == current) return;
+
+            // 今表示中の先頭アイテムが含まれるページへ寄せて位置を保つ
+            int firstIndex = _paginationViewModel.CurrentPage * current;
+            _paginationViewModel.ItemsPerPage = itemsPerPage;
+            _paginationViewModel.RestorePage(firstIndex / itemsPerPage);
+            _scrollPosition = Vector2.zero;
         }
 
         /// <summary>
@@ -288,7 +441,7 @@ namespace UnityEditorAssetBrowser.Views
         private void DrawItemGrid(float columnWidth)
         {
             float itemSize = GUIStyleManager.ItemSize;
-            float spacing = 8f;
+            float spacing = GridSpacing;
             float availableWidth = columnWidth - 24f; // スクロールバーと余白分
             int columns = Mathf.Max(1, Mathf.FloorToInt((availableWidth + spacing) / (itemSize + spacing)));
 
