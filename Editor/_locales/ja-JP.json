@@ -152,7 +152,6 @@
   "error_texture_creation_failed": "テクスチャの作成に失敗しました {0}: {1}",
   "category_avatar": "アバター",
   "add_to_import_list": "インポートリストに追加",
-  "more_actions": "その他の操作",
   "import_list": "インポートリスト",
   "start_import": "一括インポート開始",
   "clear_list": "リストをクリア",

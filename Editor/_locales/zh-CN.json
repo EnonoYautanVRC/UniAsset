@@ -151,7 +151,6 @@
   "error_large_image_load_failed": "加载大图像失败 {0}: {1}",
   "error_texture_creation_failed": "创建纹理失败 {0}: {1}",
   "add_to_import_list": "添加到导入列表",
-  "more_actions": "更多操作",
   "import_list": "导入列表",
   "start_import": "开始批量导入",
   "clear_list": "清空列表",

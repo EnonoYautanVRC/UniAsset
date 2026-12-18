@@ -151,7 +151,6 @@
   "error_large_image_load_failed": "대용량 이미지 로드 실패 {0}: {1}",
   "error_texture_creation_failed": "텍스처 생성 실패 {0}: {1}",
   "add_to_import_list": "임포트 목록에 추가",
-  "more_actions": "기타 작업",
   "import_list": "임포트 목록",
   "start_import": "일괄 임포트 시작",
   "clear_list": "목록 지우기",
