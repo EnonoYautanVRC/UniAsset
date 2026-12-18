@@ -30,6 +30,7 @@ namespace UnityEditorAssetBrowser.Helper
         private static GUIStyle? _wordWrappedLabelStyle;
         private static GUIStyle? _boldWordWrappedLabelStyle;
         private static GUIStyle? _buttonStyle;
+        private static GUIStyle? _iconButtonStyle;
         private static GUIStyle? _largeButtonStyle;
         private static GUIStyle? _textFieldStyle;
         private static GUIStyle? _popupStyle;
@@ -92,6 +93,7 @@ namespace UnityEditorAssetBrowser.Helper
                 _wordWrappedLabelStyle = null;
                 _boldWordWrappedLabelStyle = null;
                 _buttonStyle = null;
+                _iconButtonStyle = null;
                 _largeButtonStyle = null;
                 _textFieldStyle = null;
                 _popupStyle = null;
@@ -196,6 +198,26 @@ namespace UnityEditorAssetBrowser.Helper
                     fontSize = _currentFontSize
                 };
                 return _buttonStyle;
+            }
+        }
+
+        /// <summary>
+        /// アイコンボタンスタイル（ファイル行の操作ボタン用。
+        /// アイコンが取れずテキストへフォールバックした場合も同じスタイルで描く）
+        /// </summary>
+        public static GUIStyle IconButton
+        {
+            get
+            {
+                EnsureStyles();
+                _iconButtonStyle ??= new GUIStyle(GUI.skin.button)
+                {
+                    fontSize = _currentFontSize,
+                    alignment = TextAnchor.MiddleCenter,
+                    imagePosition = ImagePosition.ImageLeft,
+                    padding = new RectOffset(3, 3, 3, 3)
+                };
+                return _iconButtonStyle;
             }
         }
 

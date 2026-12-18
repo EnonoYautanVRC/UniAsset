@@ -152,6 +152,7 @@
   "error_large_image_load_failed": "Large image load failed for {0}: {1}",
   "error_texture_creation_failed": "Texture creation failed for {0}: {1}",
   "add_to_import_list": "Add to Import List",
+  "more_actions": "More Actions",
   "import_list": "Import List",
   "start_import": "Start Batch Import",
   "clear_list": "Clear List",

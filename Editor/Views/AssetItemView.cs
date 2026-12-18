@@ -472,33 +472,109 @@ namespace UnityEditorAssetBrowser.Views
             return width;
         }
 
+        /// <summary>ファイル行アイコンボタンの一辺</summary>
+        private const float FileIconButtonSize = 26f;
+
+        /// <summary>
+        /// ファイル行の操作アイコン候補（先頭から順に試す）。
+        /// 組み込みアイコン名は Unity のバージョンで増減するため、
+        /// 実在が確実な名前を複数並べ、どれも取れなければテキスト表示へ落とす。
+        /// </summary>
+        private static readonly Dictionary<string, string[]> FileActionIconCandidates =
+            new Dictionary<string, string[]>
+            {
+                // インポート: ダウンロード系 → パッケージ系
+                { "import", new[] { "Download-Available", "Import", "Package Manager", "SaveAs" } },
+                // インポートリストに追加: プラス系
+                { "add_to_list", new[] { "CreateAddNew", "Toolbar Plus", "Add-Button" } },
+                // Explorerで開く: フォルダ系
+                { "explorer", new[] { "FolderOpened Icon", "Folder Icon", "Project" } },
+                // その他の操作メニュー
+                { "more", new[] { "_Menu", "MoreOptions", "Toolbar Plus More" } },
+            };
+
+        /// <summary>ファイル行ボタン用 GUIContent のキャッシュ（キー: 操作:テーマ:ツールチップ）</summary>
+        private readonly Dictionary<string, GUIContent> _fileButtonContents =
+            new Dictionary<string, GUIContent>();
+
+        /// <summary>
+        /// ファイル行の操作ボタン用コンテンツを取得する。
+        /// アイコンが取れればアイコン＋ツールチップ、取れなければテキスト＋ツールチップ。
+        /// ダークテーマでは d_ プレフィックス付きを優先し、ライトでは無印を優先する。
+        /// </summary>
+        private GUIContent GetFileButtonContent(string action, string tooltip, string fallbackText)
+        {
+            bool proSkin = EditorGUIUtility.isProSkin;
+            string cacheKey = $"{action}:{(proSkin ? "pro" : "light")}:{tooltip}";
+            if (_fileButtonContents.TryGetValue(cacheKey, out var cached)
+                && (cached.image != null || !string.IsNullOrEmpty(cached.text)))
+            {
+                return cached;
+            }
+
+            Texture2D? icon = null;
+            if (FileActionIconCandidates.TryGetValue(action, out var candidates))
+            {
+                foreach (string candidate in candidates)
+                {
+                    string[] names = proSkin
+                        ? new[] { "d_" + candidate, candidate }
+                        : new[] { candidate, "d_" + candidate };
+                    foreach (string name in names)
+                    {
+                        icon = EditorGUIUtility.FindTexture(name);
+                        if (icon != null) break;
+                    }
+                    if (icon != null) break;
+                }
+            }
+
+            var content = icon != null
+                ? new GUIContent(icon, tooltip)
+                : new GUIContent(fallbackText, tooltip);
+            _fileButtonContents[cacheKey] = content;
+            return content;
+        }
+
+        /// <summary>ファイル行ボタンの幅（アイコンは固定、テキストフォールバックはラベル幅）</summary>
+        private float FileButtonWidth(GUIContent content, string fallbackText)
+        {
+            return content.image != null
+                ? FileIconButtonSize
+                : FileRowButtonWidth(fallbackText);
+        }
+
         /// <summary>
         /// ファイル1件を1行で描画するための矩形分割。
-        /// 左にファイル名（省略表示）、右に主操作ボタンと「…」メニューボタンを置く。
+        /// 左にファイル名（省略表示）、右に操作ボタン群を右寄せで並べる。
+        /// buttonRects は呼び出し側で用意した配列へ左から順に書き込む。
         /// </summary>
         private void GetFileRowRects(
-            string primaryLabel,
+            float[] buttonWidths,
             out Rect labelRect,
-            out Rect primaryRect,
-            out Rect menuRect)
+            Rect[] buttonRects)
         {
-            const float menuWidth = 28f;
-            const float spacing = 4f;
+            const float spacing = 3f;
             float rowHeight = Mathf.Max(EditorGUIUtility.singleLineHeight + 4f, 22f);
             Rect rowRect = EditorGUILayout.GetControlRect(false, rowHeight);
 
-            float primaryWidth = FileRowButtonWidth(primaryLabel);
-            menuRect = new Rect(rowRect.xMax - menuWidth, rowRect.y, menuWidth, rowRect.height);
-            primaryRect = new Rect(
-                menuRect.x - spacing - primaryWidth,
-                rowRect.y,
-                primaryWidth,
-                rowRect.height);
+            float buttonsWidth = 0f;
+            for (int i = 0; i < buttonWidths.Length; i++)
+            {
+                buttonsWidth += buttonWidths[i] + (i > 0 ? spacing : 0f);
+            }
+
+            float x = rowRect.xMax - buttonsWidth;
             labelRect = new Rect(
                 rowRect.x,
                 rowRect.y,
-                Mathf.Max(0f, primaryRect.x - spacing - rowRect.x),
+                Mathf.Max(0f, x - spacing - rowRect.x),
                 rowRect.height);
+            for (int i = 0; i < buttonWidths.Length; i++)
+            {
+                buttonRects[i] = new Rect(x, rowRect.y, buttonWidths[i], rowRect.height);
+                x += buttonWidths[i] + spacing;
+            }
         }
 
         /// <summary>
@@ -537,7 +613,31 @@ namespace UnityEditorAssetBrowser.Views
             }
 
             string importLabel = LocalizationService.Instance.GetString("import");
-            GetFileRowRects(importLabel, out Rect labelRect, out Rect importRect, out Rect menuRect);
+            var importContent = GetFileButtonContent("import", importLabel, importLabel);
+            var addListContent = GetFileButtonContent(
+                "add_to_list",
+                LocalizationService.Instance.GetString("add_to_import_list") ?? "Add to Import List",
+                "+");
+            var explorerContent = GetFileButtonContent(
+                "explorer",
+                LocalizationService.Instance.GetString("open_explorer"),
+                "Explorer");
+            var moreContent = GetFileButtonContent(
+                "more",
+                LocalizationService.Instance.GetString("more_actions") ?? "More Actions",
+                "…");
+            var buttonRects = new Rect[4];
+            GetFileRowRects(
+                new[]
+                {
+                    FileButtonWidth(importContent, importLabel),
+                    FileButtonWidth(addListContent, "+"),
+                    FileButtonWidth(explorerContent, "Explorer"),
+                    FileButtonWidth(moreContent, "…"),
+                },
+                out Rect labelRect,
+                buttonRects);
+            Rect importRect = buttonRects[0];
 
             // ファイル名は1行で省略表示し、フルパスはツールチップに出す
             GUI.Label(labelRect, new GUIContent(labelText, package), GUIStyleManager.EllipsisLabel);
@@ -569,15 +669,26 @@ namespace UnityEditorAssetBrowser.Views
                 Event.current.Use();
             }
 
-            if (GUI.Button(importRect, importLabel, GUIStyleManager.Button))
+            if (GUI.Button(importRect, importContent, GUIStyleManager.IconButton))
             {
                 DebugLogger.Log($"Import button clicked for {package}");
                 CheckAndImportPackage(package, imagePath, category, databaseItem, null);
             }
 
-            if (GUI.Button(menuRect, "…", GUIStyleManager.Button))
+            if (GUI.Button(buttonRects[1], addListContent, GUIStyleManager.IconButton))
             {
-                BuildPackageMenu(package, imagePath, category, databaseItem).DropDown(menuRect);
+                ImportQueueService.Instance.Add(package, Path.GetFileName(package), imagePath, category, databaseItem);
+                ImportQueueWindow.ShowWindow();
+            }
+
+            if (GUI.Button(buttonRects[2], explorerContent, GUIStyleManager.IconButton))
+            {
+                OpenInExplorer(package);
+            }
+
+            if (GUI.Button(buttonRects[3], moreContent, GUIStyleManager.IconButton))
+            {
+                BuildPackageMenu(package, imagePath, category, databaseItem).DropDown(buttonRects[3]);
             }
         }
 
@@ -933,7 +1044,25 @@ namespace UnityEditorAssetBrowser.Views
         private void DrawOtherFileItem(string filePath, IDatabaseItem databaseItem)
         {
             string importLabel = LocalizationService.Instance.GetString("import_file");
-            GetFileRowRects(importLabel, out Rect labelRect, out Rect importRect, out Rect menuRect);
+            var importContent = GetFileButtonContent("import", importLabel, importLabel);
+            var explorerContent = GetFileButtonContent(
+                "explorer",
+                LocalizationService.Instance.GetString("open_explorer"),
+                "Explorer");
+            var moreContent = GetFileButtonContent(
+                "more",
+                LocalizationService.Instance.GetString("more_actions") ?? "More Actions",
+                "…");
+            var buttonRects = new Rect[3];
+            GetFileRowRects(
+                new[]
+                {
+                    FileButtonWidth(importContent, importLabel),
+                    FileButtonWidth(explorerContent, "Explorer"),
+                    FileButtonWidth(moreContent, "…"),
+                },
+                out Rect labelRect,
+                buttonRects);
 
             // ファイル名は1行で省略表示し、フルパスはツールチップに出す
             GUI.Label(
@@ -949,14 +1078,19 @@ namespace UnityEditorAssetBrowser.Views
             }
 
             // 主操作は従来どおりインポート（フォルダへコピー、更新確認付き）
-            if (GUI.Button(importRect, importLabel, GUIStyleManager.Button))
+            if (GUI.Button(buttonRects[0], importContent, GUIStyleManager.IconButton))
             {
                 ImportOtherFile(filePath, databaseItem);
             }
 
-            if (GUI.Button(menuRect, "…", GUIStyleManager.Button))
+            if (GUI.Button(buttonRects[1], explorerContent, GUIStyleManager.IconButton))
             {
-                BuildOtherFileMenu(filePath).DropDown(menuRect);
+                OpenInExplorer(filePath);
+            }
+
+            if (GUI.Button(buttonRects[2], moreContent, GUIStyleManager.IconButton))
+            {
+                BuildOtherFileMenu(filePath).DropDown(buttonRects[2]);
             }
         }
 
