@@ -67,9 +67,6 @@ namespace UnityEditorAssetBrowser.Views
         /// <summary>UnityPackageのフォールドアウト状態</summary>
         private readonly Dictionary<string, bool> _unityPackageFoldouts = new();
 
-        /// <summary>詳細カラムの描画幅（パッケージ行の省略計算用。0なら未設定）</summary>
-        private float _detailContentWidth;
-
         /// <summary>フォールドアウト開閉の世代（表示状態の変更検知用）</summary>
         public int FoldoutVersion { get; private set; }
 
@@ -195,8 +192,6 @@ namespace UnityEditorAssetBrowser.Views
         /// <param name="contentWidth">詳細カラムの描画幅</param>
         public void ShowItemDetail(IDatabaseItem item, float contentWidth)
         {
-            _detailContentWidth = contentWidth;
-
             float imageSize = Mathf.Clamp(contentWidth - 20f, 120f, 320f);
             DrawItemImage(item, imageSize);
 
@@ -241,23 +236,57 @@ namespace UnityEditorAssetBrowser.Views
         }
 
         /// <summary>
-        /// アクションボタン（エクスプローラー・Booth）を描画
+        /// アイテム操作ボタンを2列グリッドで描画
+        /// （全幅縦積みだと詳細が縦に長くなりすぎるため）
         /// </summary>
         private void DrawItemActionButtons(string[] itemPaths, int boothItemId, string imagePath)
         {
             EditorGUILayout.Space(5);
-            DrawSetFolderThumbnailButton(imagePath);
             string? existingPath = FirstExistingPath(itemPaths);
-            DrawExplorerOpenButton(existingPath);
 
+            var actions = new List<KeyValuePair<string, Action>>
+            {
+                new KeyValuePair<string, Action>(
+                    LocalizationService.Instance.GetString("set_folder_thumbnail"),
+                    () => SetFolderThumbnail(imagePath)),
+            };
+            if (!string.IsNullOrEmpty(existingPath))
+            {
+                string path = existingPath;
+                actions.Add(new KeyValuePair<string, Action>(
+                    LocalizationService.Instance.GetString("open_explorer"),
+                    () => OpenInExplorer(path)));
+            }
             if (boothItemId > 0)
             {
-                DrawBoothOpenButton(boothItemId);
+                actions.Add(new KeyValuePair<string, Action>(
+                    LocalizationService.Instance.GetString("open_product_page"),
+                    () => Application.OpenURL($"https://booth.pm/ja/items/{boothItemId}")));
             }
+            actions.Add(new KeyValuePair<string, Action>(
+                LocalizationService.Instance.GetString("open_import_list"),
+                () => ImportQueueWindow.ShowWindow()));
 
-            if (GUILayout.Button(LocalizationService.Instance.GetString("open_import_list"), GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
+            for (int i = 0; i < actions.Count; i += 2)
             {
-                ImportQueueWindow.ShowWindow();
+                EditorGUILayout.BeginHorizontal();
+                for (int column = 0; column < 2; column++)
+                {
+                    int index = i + column;
+                    if (index < actions.Count)
+                    {
+                        if (GUILayout.Button(actions[index].Key, GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
+                        {
+                            actions[index].Value();
+                        }
+                    }
+                    else
+                    {
+                        // 奇数個の最終行でも左ボタンを半幅に保つ
+                        GUILayout.Label(GUIContent.none, GUILayout.ExpandWidth(true));
+                    }
+                }
+                EditorGUILayout.EndHorizontal();
             }
 
             if (existingPath == null)
@@ -266,42 +295,34 @@ namespace UnityEditorAssetBrowser.Views
             }
         }
 
-        /// <summary>
-        /// Booth商品ページを開くボタンを描画
-        /// </summary>
-        private void DrawBoothOpenButton(int boothItemId)
+        private static void OpenInExplorer(string path)
         {
-            if (GUILayout.Button(LocalizationService.Instance.GetString("open_product_page"), GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
-            {
-                Application.OpenURL($"https://booth.pm/ja/items/{boothItemId}");
-            }
+            DebugLogger.Log($"Opening explorer for path: {path}");
+            AssetFileServices.OpenInExplorer(path);
         }
 
         /// <summary>
-        /// "フォルダにサムネイルを付与"ボタンを描画
+        /// "フォルダにサムネイルを付与"の実行
         /// </summary>
-        private void DrawSetFolderThumbnailButton(string imagePath)
+        private static void SetFolderThumbnail(string imagePath)
         {
-            if (GUILayout.Button(LocalizationService.Instance.GetString("set_folder_thumbnail"), GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
-            {
-                DebugLogger.Log("SetFolderThumbnail button clicked");
-                string folderPath = EditorUtility.OpenFolderPanel(
-                    LocalizationService.Instance.GetString("select_directory"),
-                    "Assets",
-                    ""
-                );
+            DebugLogger.Log("SetFolderThumbnail button clicked");
+            string folderPath = EditorUtility.OpenFolderPanel(
+                LocalizationService.Instance.GetString("select_directory"),
+                "Assets",
+                ""
+            );
 
-                if (!string.IsNullOrEmpty(folderPath))
+            if (!string.IsNullOrEmpty(folderPath))
+            {
+                DebugLogger.Log($"Selected folder for thumbnail: {folderPath}");
+                // Assetsフォルダからの相対パスに変換
+                if (folderPath.StartsWith(Application.dataPath))
                 {
-                    DebugLogger.Log($"Selected folder for thumbnail: {folderPath}");
-                    // Assetsフォルダからの相対パスに変換
-                    if (folderPath.StartsWith(Application.dataPath))
-                    {
-                        folderPath = "Assets" + folderPath.Substring(Application.dataPath.Length);
-                    }
-                    
-                    UnityPackageServices.SetFolderThumbnails(new List<string> { folderPath }, imagePath, true);
+                    folderPath = "Assets" + folderPath.Substring(Application.dataPath.Length);
                 }
+
+                UnityPackageServices.SetFolderThumbnails(new List<string> { folderPath }, imagePath, true);
             }
         }
 
@@ -433,19 +454,51 @@ namespace UnityEditorAssetBrowser.Views
             }
         }
 
-        /// <summary>
-        /// "Explorerで開く"ボタンの描画
-        /// </summary>
-        /// <param name="itemPath">存在するアイテムの保存場所（無ければnull）</param>
-        private void DrawExplorerOpenButton(string? itemPath)
-        {
-            if (string.IsNullOrEmpty(itemPath)) return;
+        /// <summary>ファイル行の主操作ボタン幅のキャッシュ（ラベル文字列がキー）</summary>
+        private readonly Dictionary<string, float> _fileRowButtonWidths = new Dictionary<string, float>();
 
-            if (GUILayout.Button(LocalizationService.Instance.GetString("open_explorer"), GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
+        private float FileRowButtonWidth(string label)
+        {
+            // フォントサイズ変更後も古い幅を使わないようキーに含める
+            string cacheKey = $"{GUIStyleManager.FontSize}:{label}";
+            if (!_fileRowButtonWidths.TryGetValue(cacheKey, out float width))
             {
-                DebugLogger.Log($"Opening explorer for path: {itemPath}");
-                AssetFileServices.OpenInExplorer(itemPath);
+                width = Mathf.Clamp(
+                    GUIStyleManager.Button.CalcSize(new GUIContent(label)).x + 12f,
+                    64f,
+                    120f);
+                _fileRowButtonWidths[cacheKey] = width;
             }
+            return width;
+        }
+
+        /// <summary>
+        /// ファイル1件を1行で描画するための矩形分割。
+        /// 左にファイル名（省略表示）、右に主操作ボタンと「…」メニューボタンを置く。
+        /// </summary>
+        private void GetFileRowRects(
+            string primaryLabel,
+            out Rect labelRect,
+            out Rect primaryRect,
+            out Rect menuRect)
+        {
+            const float menuWidth = 28f;
+            const float spacing = 4f;
+            float rowHeight = Mathf.Max(EditorGUIUtility.singleLineHeight + 4f, 22f);
+            Rect rowRect = EditorGUILayout.GetControlRect(false, rowHeight);
+
+            float primaryWidth = FileRowButtonWidth(primaryLabel);
+            menuRect = new Rect(rowRect.xMax - menuWidth, rowRect.y, menuWidth, rowRect.height);
+            primaryRect = new Rect(
+                menuRect.x - spacing - primaryWidth,
+                rowRect.y,
+                primaryWidth,
+                rowRect.height);
+            labelRect = new Rect(
+                rowRect.x,
+                rowRect.y,
+                Mathf.Max(0f, primaryRect.x - spacing - rowRect.x),
+                rowRect.height);
         }
 
         /// <summary>
@@ -483,93 +536,11 @@ namespace UnityEditorAssetBrowser.Views
                 _packageLabelCache[package] = labelText;
             }
 
-            // 幅計算（インデントやスクロールバーの余裕を考慮）
-            float indentPixels = EditorGUI.indentLevel * 15f;
-            float padding = 40f; // コンテナのパディングやマージン
-            float viewWidth = EditorGUIUtility.currentViewWidth - indentPixels - padding;
-            if (_detailContentWidth > 0f)
-            {
-                viewWidth = Mathf.Min(viewWidth, _detailContentWidth - indentPixels - padding);
-            }
+            string importLabel = LocalizationService.Instance.GetString("import");
+            GetFileRowRects(importLabel, out Rect labelRect, out Rect importRect, out Rect menuRect);
 
-            float fullLabelWidth = GUIStyleManager.Label.CalcSize(new GUIContent(labelText)).x;
-            float buttonWidth = 100f;
-            float spacing = 20f;
-            
-            bool isMultiLine = (fullLabelWidth + buttonWidth + spacing) > viewWidth;
-            
-            // 表示用ラベルとツールチップの準備
-            string displayLabel = labelText;
-            string tooltip = "";
-
-            // 利用可能なテキスト幅
-            float availableTextWidth = isMultiLine ? viewWidth : (viewWidth - buttonWidth - spacing);
-
-            // テキストが幅を超える場合の省略処理
-            if (fullLabelWidth > availableTextWidth)
-            {
-                tooltip = labelText; // 全文をツールチップに設定
-                
-                // "..." の幅
-                float ellipsisWidth = GUIStyleManager.Label.CalcSize(new GUIContent("...")).x;
-                float targetWidth = availableTextWidth - ellipsisWidth;
-                
-                if (targetWidth > 0)
-                {
-                    // 後ろから文字を足していって幅に収まる最大長を探す
-                    // パフォーマンスのため、ある程度推測してから調整する
-                    float avgCharWidth = fullLabelWidth / labelText.Length;
-                    int approxChars = (int)(targetWidth / avgCharWidth);
-                    
-                    // 安全マージンをとって開始位置を決定
-                    int startIndex = Math.Max(0, labelText.Length - approxChars);
-                    string tempText = labelText.Substring(startIndex);
-                    
-                    // 幅を超えている間、開始位置を後ろにずらす（文字数を減らす）
-                    while (GUIStyleManager.Label.CalcSize(new GUIContent(tempText)).x > targetWidth && startIndex < labelText.Length)
-                    {
-                        startIndex++;
-                        tempText = labelText.Substring(startIndex);
-                    }
-                    
-                    // 幅に余裕がある間、開始位置を前にずらす（文字数を増やす）
-                    while (startIndex > 0)
-                    {
-                        string nextTry = labelText.Substring(startIndex - 1);
-                        if (GUIStyleManager.Label.CalcSize(new GUIContent(nextTry)).x > targetWidth)
-                        {
-                            break;
-                        }
-                        startIndex--;
-                        tempText = nextTry;
-                    }
-                    
-                    displayLabel = "..." + tempText;
-                }
-                else
-                {
-                    displayLabel = "..."; // 幅が極端に狭い場合
-                }
-            }
-
-            GUIContent labelContent = new GUIContent(displayLabel, tooltip);
-            Rect labelRect;
-
-            if (isMultiLine)
-            {
-                GUILayout.BeginVertical();
-                GUILayout.Label(labelContent, GUIStyleManager.Label);
-                labelRect = GUILayoutUtility.GetLastRect();
-                GUILayout.BeginHorizontal(GUILayout.ExpandWidth(true));
-                GUILayout.FlexibleSpace();
-            }
-            else
-            {
-                GUILayout.BeginHorizontal(GUILayout.ExpandWidth(true));
-                GUILayout.Label(labelContent, GUIStyleManager.Label);
-                labelRect = GUILayoutUtility.GetLastRect();
-                GUILayout.FlexibleSpace();
-            }
+            // ファイル名は1行で省略表示し、フルパスはツールチップに出す
+            GUI.Label(labelRect, new GUIContent(labelText, package), GUIStyleManager.EllipsisLabel);
 
             // ドラッグ開始処理
             if (Event.current.type == EventType.MouseDrag && labelRect.Contains(Event.current.mousePosition))
@@ -589,79 +560,60 @@ namespace UnityEditorAssetBrowser.Views
                 Event.current.Use();
             }
 
-            // ボタンの矩形を確保
-            var buttonContent = new GUIContent(LocalizationService.Instance.GetString("import"));
-            var buttonRect = GUILayoutUtility.GetRect(buttonContent, GUIStyleManager.Button, GUILayout.Width(buttonWidth));
-
-            // 右クリックメニューの表示
-            if (Event.current.type == EventType.ContextClick && buttonRect.Contains(Event.current.mousePosition))
+            // 右クリックでも「…」と同じメニューを出す（従来操作の維持）
+            if (Event.current.type == EventType.ContextClick
+                && (labelRect.Contains(Event.current.mousePosition)
+                    || importRect.Contains(Event.current.mousePosition)))
             {
-                var menu = new GenericMenu();
-                menu.AddItem(new GUIContent(LocalizationService.Instance.GetString("import_under_category")), false, () => 
-                {
-                    DebugLogger.Log($"Context Menu: Import under category selected for {package}");
-                    CheckAndImportPackage(package, imagePath, category, databaseItem, true);
-                });
-                menu.AddItem(new GUIContent(LocalizationService.Instance.GetString("import_directly")), false, () => 
-                {
-                    DebugLogger.Log($"Context Menu: Import directly selected for {package}");
-                    CheckAndImportPackage(package, imagePath, category, databaseItem, false);
-                });
-                
-                menu.AddSeparator("");
-                menu.AddItem(new GUIContent(LocalizationService.Instance.GetString("add_to_import_list") ?? "Add to Import List"), false, () => 
-                {
-                    DebugLogger.Log($"Context Menu: Add to import list selected for {package}");
-                    ImportQueueService.Instance.Add(package, Path.GetFileName(package), imagePath, category, databaseItem);
-                    ImportQueueWindow.ShowWindow();
-                });
-
-                menu.ShowAsContext();
+                BuildPackageMenu(package, imagePath, category, databaseItem).ShowAsContext();
                 Event.current.Use();
             }
 
-            // ラベル上での右クリックメニュー
-            if (Event.current.type == EventType.ContextClick && labelRect.Contains(Event.current.mousePosition))
+            if (GUI.Button(importRect, importLabel, GUIStyleManager.Button))
             {
-                var menu = new GenericMenu();
-                menu.AddItem(new GUIContent(LocalizationService.Instance.GetString("add_to_import_list") ?? "Add to Import List"), false, () => 
-                {
-                    DebugLogger.Log($"Label Context Menu: Add to import list selected for {package}");
-                    ImportQueueService.Instance.Add(package, Path.GetFileName(package), imagePath, category, databaseItem);
-                    ImportQueueWindow.ShowWindow();
-                });
-                menu.ShowAsContext();
-                Event.current.Use();
+                DebugLogger.Log($"Import button clicked for {package}");
+                CheckAndImportPackage(package, imagePath, category, databaseItem, null);
             }
 
-            // 右クリックイベントがボタンに干渉しないように制御
-            // 右クリック（button 1）のイベント中はGUI.Buttonを実行せず、描画のみ行う
-            bool isRightClick = Event.current.button == 1 && buttonRect.Contains(Event.current.mousePosition);
-            
-            if (isRightClick)
+            if (GUI.Button(menuRect, "…", GUIStyleManager.Button))
             {
-                if (Event.current.type == EventType.Repaint)
-                {
-                    DebugLogger.Log($"Import button clicked for {package}");
-                    GUIStyleManager.Button.Draw(buttonRect, buttonContent, false, false, false, false);
-                }
+                BuildPackageMenu(package, imagePath, category, databaseItem).DropDown(menuRect);
             }
-            else
-            {
-                // 左クリック（通常のボタン動作）
-                if (GUI.Button(buttonRect, buttonContent, GUIStyleManager.Button))
-                {
-                    DebugLogger.Log($"Import button clicked for {package}");
-                    CheckAndImportPackage(package, imagePath, category, databaseItem, null);
-                }
-            }
+        }
 
-            GUILayout.EndHorizontal();
-
-            if (isMultiLine)
+        /// <summary>
+        /// UnityPackage行の副操作メニュー（クリック時のみ生成）
+        /// </summary>
+        private GenericMenu BuildPackageMenu(string package, string imagePath, string category, IDatabaseItem databaseItem)
+        {
+            var menu = new GenericMenu();
+            menu.AddItem(new GUIContent(LocalizationService.Instance.GetString("import_under_category")), false, () =>
             {
-                GUILayout.EndVertical();
-            }
+                DebugLogger.Log($"Menu: Import under category selected for {package}");
+                CheckAndImportPackage(package, imagePath, category, databaseItem, true);
+            });
+            menu.AddItem(new GUIContent(LocalizationService.Instance.GetString("import_directly")), false, () =>
+            {
+                DebugLogger.Log($"Menu: Import directly selected for {package}");
+                CheckAndImportPackage(package, imagePath, category, databaseItem, false);
+            });
+            menu.AddSeparator("");
+            menu.AddItem(new GUIContent(LocalizationService.Instance.GetString("add_to_import_list") ?? "Add to Import List"), false, () =>
+            {
+                DebugLogger.Log($"Menu: Add to import list selected for {package}");
+                ImportQueueService.Instance.Add(package, Path.GetFileName(package), imagePath, category, databaseItem);
+                ImportQueueWindow.ShowWindow();
+            });
+            menu.AddSeparator("");
+            menu.AddItem(new GUIContent(LocalizationService.Instance.GetString("open_explorer")), false, () =>
+            {
+                OpenInExplorer(package);
+            });
+            menu.AddItem(new GUIContent(LocalizationService.Instance.GetString("open_default_application")), false, () =>
+            {
+                AssetFileServices.OpenWithDefaultApplication(package);
+            });
+            return menu;
         }
 
         private readonly Dictionary<string, string[]> _cachedUnitypackages = new Dictionary<string, string[]>();
@@ -980,48 +932,76 @@ namespace UnityEditorAssetBrowser.Views
 
         private void DrawOtherFileItem(string filePath, IDatabaseItem databaseItem)
         {
-            EditorGUILayout.BeginVertical(EditorStyles.helpBox);
-            EditorGUILayout.LabelField(new GUIContent(Path.GetFileName(filePath), filePath), GUIStyleManager.Label);
+            string importLabel = LocalizationService.Instance.GetString("import_file");
+            GetFileRowRects(importLabel, out Rect labelRect, out Rect importRect, out Rect menuRect);
 
-            EditorGUILayout.BeginVertical();
-            if (GUILayout.Button(LocalizationService.Instance.GetString("import_file"), GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
+            // ファイル名は1行で省略表示し、フルパスはツールチップに出す
+            GUI.Label(
+                labelRect,
+                new GUIContent(Path.GetFileName(filePath), filePath),
+                GUIStyleManager.EllipsisLabel);
+
+            if (Event.current.type == EventType.ContextClick
+                && labelRect.Contains(Event.current.mousePosition))
             {
-                string destinationFolder = EditorUtility.OpenFolderPanel(
-                    LocalizationService.Instance.GetString("select_directory"),
-                    Path.GetDirectoryName(filePath) ?? string.Empty,
-                    "");
-
-                if (!string.IsNullOrEmpty(destinationFolder))
-                {
-                    string destinationPath = Path.Combine(destinationFolder, Path.GetFileName(filePath));
-                    bool canCopy = !File.Exists(destinationPath) ||
-                        string.Equals(Path.GetFullPath(filePath), Path.GetFullPath(destinationPath), StringComparison.OrdinalIgnoreCase) ||
-                        EditorUtility.DisplayDialog(
-                            LocalizationService.Instance.GetString("overwrite_file_title"),
-                            LocalizationService.Instance.GetString("overwrite_file_message"),
-                            LocalizationService.Instance.GetString("ok"),
-                            LocalizationService.Instance.GetString("cancel"));
-
-                    if (canCopy)
-                    {
-                        BoothUpdateCheckService.CheckBeforeImport(
-                            databaseItem,
-                            () => CopyFileToFolder(filePath, destinationFolder));
-                    }
-                }
+                BuildOtherFileMenu(filePath).ShowAsContext();
+                Event.current.Use();
             }
 
-            if (GUILayout.Button(LocalizationService.Instance.GetString("open_explorer"), GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
+            // 主操作は従来どおりインポート（フォルダへコピー、更新確認付き）
+            if (GUI.Button(importRect, importLabel, GUIStyleManager.Button))
             {
-                AssetFileServices.OpenInExplorer(filePath);
+                ImportOtherFile(filePath, databaseItem);
             }
 
-            if (GUILayout.Button(LocalizationService.Instance.GetString("open_default_application"), GUIStyleManager.Button, GUILayout.ExpandWidth(true)))
+            if (GUI.Button(menuRect, "…", GUIStyleManager.Button))
+            {
+                BuildOtherFileMenu(filePath).DropDown(menuRect);
+            }
+        }
+
+        /// <summary>
+        /// UnityPackage以外のファイル行の副操作メニュー（クリック時のみ生成）
+        /// </summary>
+        private static GenericMenu BuildOtherFileMenu(string filePath)
+        {
+            var menu = new GenericMenu();
+            menu.AddItem(new GUIContent(LocalizationService.Instance.GetString("open_explorer")), false, () =>
+            {
+                OpenInExplorer(filePath);
+            });
+            menu.AddItem(new GUIContent(LocalizationService.Instance.GetString("open_default_application")), false, () =>
             {
                 AssetFileServices.OpenWithDefaultApplication(filePath);
+            });
+            return menu;
+        }
+
+        private static void ImportOtherFile(string filePath, IDatabaseItem databaseItem)
+        {
+            string destinationFolder = EditorUtility.OpenFolderPanel(
+                LocalizationService.Instance.GetString("select_directory"),
+                Path.GetDirectoryName(filePath) ?? string.Empty,
+                "");
+
+            if (!string.IsNullOrEmpty(destinationFolder))
+            {
+                string destinationPath = Path.Combine(destinationFolder, Path.GetFileName(filePath));
+                bool canCopy = !File.Exists(destinationPath) ||
+                    string.Equals(Path.GetFullPath(filePath), Path.GetFullPath(destinationPath), StringComparison.OrdinalIgnoreCase) ||
+                    EditorUtility.DisplayDialog(
+                        LocalizationService.Instance.GetString("overwrite_file_title"),
+                        LocalizationService.Instance.GetString("overwrite_file_message"),
+                        LocalizationService.Instance.GetString("ok"),
+                        LocalizationService.Instance.GetString("cancel"));
+
+                if (canCopy)
+                {
+                    BoothUpdateCheckService.CheckBeforeImport(
+                        databaseItem,
+                        () => CopyFileToFolder(filePath, destinationFolder));
+                }
             }
-            EditorGUILayout.EndVertical();
-            EditorGUILayout.EndVertical();
         }
 
         private static void CopyFileToFolder(string filePath, string destinationFolder)
