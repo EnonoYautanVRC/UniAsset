@@ -193,7 +193,12 @@ namespace UnityEditorAssetBrowser.Views
         public void ShowItemDetail(IDatabaseItem item, float contentWidth)
         {
             float imageSize = Mathf.Clamp(contentWidth - 20f, 120f, 320f);
+            // サムネイルは右カラム内で中央寄せ（D&D判定もこの位置の矩形で行われる）
+            EditorGUILayout.BeginHorizontal();
+            GUILayout.FlexibleSpace();
             DrawItemImage(item, imageSize);
+            GUILayout.FlexibleSpace();
+            EditorGUILayout.EndHorizontal();
 
             DrawItemBasicInfo(item.GetTitle(), item.GetAuthor());
             DrawItemMetadata(item);
