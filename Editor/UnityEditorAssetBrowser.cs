@@ -67,6 +67,7 @@ namespace UnityEditorAssetBrowser
             Helper.DebugLogger.Log("UnityEditorAssetBrowser OnEnable called.");
             titleContent = new GUIContent(LocalizationService.Instance.GetString("window_title") ?? "Asset Browser");
             LocalizationService.Instance.OnLanguageChanged += UpdateTitle;
+            ImageServices.RegisterRepaintTarget(this);
 
             // 除外フォルダ初期化と合成済みリスト保存
             ExcludeFolderService.InitializeDefaultExcludeFolders();
@@ -158,6 +159,7 @@ namespace UnityEditorAssetBrowser
         private void OnDisable()
         {
             LocalizationService.Instance.OnLanguageChanged -= UpdateTitle;
+            ImageServices.UnregisterRepaintTarget(this);
         }
 
         private void UpdateTitle()

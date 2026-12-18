@@ -605,7 +605,7 @@ namespace UnityEditorAssetBrowser.Views
                     .ThenBy(path => path, StringComparer.OrdinalIgnoreCase)
                     .ToArray();
                 _cachedUnitypackages[cacheKey] = files;
-                if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
+                ImageServices.RequestRepaint();
             }
             catch (OperationCanceledException)
             {
