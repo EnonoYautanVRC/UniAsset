@@ -473,7 +473,7 @@ namespace UnityEditorAssetBrowser.Views
         }
 
         /// <summary>ファイル行アイコンボタンの一辺</summary>
-        private const float FileIconButtonSize = 26f;
+        private const float FileIconButtonSize = 24f;
 
         /// <summary>
         /// ファイル行の操作アイコン候補（先頭から順に試す）。
@@ -489,8 +489,12 @@ namespace UnityEditorAssetBrowser.Views
                 { "add_to_list", new[] { "CreateAddNew", "Toolbar Plus", "Add-Button" } },
                 // Explorerで開く: フォルダ系
                 { "explorer", new[] { "FolderOpened Icon", "Folder Icon", "Project" } },
-                // その他の操作メニュー
-                { "more", new[] { "_Menu", "MoreOptions", "Toolbar Plus More" } },
+                // カテゴリ配下へインポート: ラベル/フォルダ系（Explorerの開いたフォルダと区別）
+                { "import_under_category", new[] { "AssetLabel Icon", "FilterByLabel", "Folder Icon" } },
+                // 直接インポート: 再生/前進系（通常インポートのダウンロード系と区別）
+                { "import_directly", new[] { "Animation.Play", "PlayButton", "Forward" } },
+                // 既定のアプリで開く: リンク/既定アセット系
+                { "open_default", new[] { "Linked", "DefaultAsset Icon", "TextAsset Icon" } },
             };
 
         /// <summary>ファイル行ボタン用 GUIContent のキャッシュ（キー: 操作:テーマ:ツールチップ）</summary>
@@ -539,9 +543,11 @@ namespace UnityEditorAssetBrowser.Views
         /// <summary>ファイル行ボタンの幅（アイコンは固定、テキストフォールバックはラベル幅）</summary>
         private float FileButtonWidth(GUIContent content, string fallbackText)
         {
-            return content.image != null
-                ? FileIconButtonSize
-                : FileRowButtonWidth(fallbackText);
+            if (content.image != null || fallbackText.Length <= 1)
+            {
+                return FileIconButtonSize;
+            }
+            return FileRowButtonWidth(fallbackText);
         }
 
         /// <summary>
@@ -622,18 +628,28 @@ namespace UnityEditorAssetBrowser.Views
                 "explorer",
                 LocalizationService.Instance.GetString("open_explorer"),
                 "Explorer");
-            var moreContent = GetFileButtonContent(
-                "more",
-                LocalizationService.Instance.GetString("more_actions") ?? "More Actions",
-                "…");
-            var buttonRects = new Rect[4];
+            var underCategoryContent = GetFileButtonContent(
+                "import_under_category",
+                LocalizationService.Instance.GetString("import_under_category"),
+                "▦");
+            var directlyContent = GetFileButtonContent(
+                "import_directly",
+                LocalizationService.Instance.GetString("import_directly"),
+                "▶");
+            var openDefaultContent = GetFileButtonContent(
+                "open_default",
+                LocalizationService.Instance.GetString("open_default_application"),
+                "↗");
+            var buttonRects = new Rect[6];
             GetFileRowRects(
                 new[]
                 {
                     FileButtonWidth(importContent, importLabel),
+                    FileButtonWidth(underCategoryContent, "▦"),
+                    FileButtonWidth(directlyContent, "▶"),
                     FileButtonWidth(addListContent, "+"),
                     FileButtonWidth(explorerContent, "Explorer"),
-                    FileButtonWidth(moreContent, "…"),
+                    FileButtonWidth(openDefaultContent, "↗"),
                 },
                 out Rect labelRect,
                 buttonRects);
@@ -660,7 +676,7 @@ namespace UnityEditorAssetBrowser.Views
                 Event.current.Use();
             }
 
-            // 右クリックでも「…」と同じメニューを出す（従来操作の維持）
+            // 右クリックメニューは発見可能性の補助として従来どおり残す
             if (Event.current.type == EventType.ContextClick
                 && (labelRect.Contains(Event.current.mousePosition)
                     || importRect.Contains(Event.current.mousePosition)))
@@ -675,25 +691,35 @@ namespace UnityEditorAssetBrowser.Views
                 CheckAndImportPackage(package, imagePath, category, databaseItem, null);
             }
 
-            if (GUI.Button(buttonRects[1], addListContent, GUIStyleManager.IconButton))
+            if (GUI.Button(buttonRects[1], underCategoryContent, GUIStyleManager.IconButton))
+            {
+                CheckAndImportPackage(package, imagePath, category, databaseItem, true);
+            }
+
+            if (GUI.Button(buttonRects[2], directlyContent, GUIStyleManager.IconButton))
+            {
+                CheckAndImportPackage(package, imagePath, category, databaseItem, false);
+            }
+
+            if (GUI.Button(buttonRects[3], addListContent, GUIStyleManager.IconButton))
             {
                 ImportQueueService.Instance.Add(package, Path.GetFileName(package), imagePath, category, databaseItem);
                 ImportQueueWindow.ShowWindow();
             }
 
-            if (GUI.Button(buttonRects[2], explorerContent, GUIStyleManager.IconButton))
+            if (GUI.Button(buttonRects[4], explorerContent, GUIStyleManager.IconButton))
             {
                 OpenInExplorer(package);
             }
 
-            if (GUI.Button(buttonRects[3], moreContent, GUIStyleManager.IconButton))
+            if (GUI.Button(buttonRects[5], openDefaultContent, GUIStyleManager.IconButton))
             {
-                BuildPackageMenu(package, imagePath, category, databaseItem).DropDown(buttonRects[3]);
+                AssetFileServices.OpenWithDefaultApplication(package);
             }
         }
 
         /// <summary>
-        /// UnityPackage行の副操作メニュー（クリック時のみ生成）
+        /// UnityPackage行の右クリックメニュー（クリック時のみ生成）
         /// </summary>
         private GenericMenu BuildPackageMenu(string package, string imagePath, string category, IDatabaseItem databaseItem)
         {
@@ -1049,17 +1075,17 @@ namespace UnityEditorAssetBrowser.Views
                 "explorer",
                 LocalizationService.Instance.GetString("open_explorer"),
                 "Explorer");
-            var moreContent = GetFileButtonContent(
-                "more",
-                LocalizationService.Instance.GetString("more_actions") ?? "More Actions",
-                "…");
+            var openDefaultContent = GetFileButtonContent(
+                "open_default",
+                LocalizationService.Instance.GetString("open_default_application"),
+                "↗");
             var buttonRects = new Rect[3];
             GetFileRowRects(
                 new[]
                 {
                     FileButtonWidth(importContent, importLabel),
                     FileButtonWidth(explorerContent, "Explorer"),
-                    FileButtonWidth(moreContent, "…"),
+                    FileButtonWidth(openDefaultContent, "↗"),
                 },
                 out Rect labelRect,
                 buttonRects);
@@ -1088,14 +1114,14 @@ namespace UnityEditorAssetBrowser.Views
                 OpenInExplorer(filePath);
             }
 
-            if (GUI.Button(buttonRects[2], moreContent, GUIStyleManager.IconButton))
+            if (GUI.Button(buttonRects[2], openDefaultContent, GUIStyleManager.IconButton))
             {
-                BuildOtherFileMenu(filePath).DropDown(buttonRects[2]);
+                AssetFileServices.OpenWithDefaultApplication(filePath);
             }
         }
 
         /// <summary>
-        /// UnityPackage以外のファイル行の副操作メニュー（クリック時のみ生成）
+        /// UnityPackage以外のファイル行の右クリックメニュー（クリック時のみ生成）
         /// </summary>
         private static GenericMenu BuildOtherFileMenu(string filePath)
         {
