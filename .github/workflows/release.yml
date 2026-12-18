@@ -3,7 +3,7 @@ name: Build Release
 on: 
   workflow_dispatch:
   push:
-    branches: "main"
+    branches: "stem"
 
 permissions:
   contents: write
@@ -60,7 +60,7 @@ jobs:
       - uses: rickstaa/action-contains-tag@v1
         id: contains_tag
         with:
-          reference: "main"
+          reference: "stem"
           tag: "${{ steps.version.outputs.value }}"
           frail: false
 
@@ -109,7 +109,7 @@ jobs:
         run: |
           awk -v ver="[${{ env.version }}]" '/^## \[/ && $2 == ver { flag=1; next } /^## \[/ { flag=0 } flag' ${{ env.packagePath }}/CHANGELOG.md > RELEASE_BODY.md
           echo "" >> RELEASE_BODY.md
-          echo "過去の更新履歴は [ここ](https://uniasset.sakurayuki.dev/changelog/)から閲覧可能です" >> RELEASE_BODY.md
+          echo "過去の更新履歴は [ここ](https://github.com/EnonoYautanVRC/UniAsset/blob/stem/CHANGELOG.md)から閲覧可能です" >> RELEASE_BODY.md
           cat RELEASE_BODY.md
 
       # Publish the Release to GitHub
@@ -121,20 +121,3 @@ jobs:
             ${{ env.packagePath }}/package.json
           tag_name: ${{ env.version }}
           body_path: RELEASE_BODY.md
-
-      - name: Generate token
-        id: generate_token
-        uses: actions/create-github-app-token@v1
-        with:
-          app-id: ${{ secrets.APP_ID }}
-          private-key: ${{ secrets.PRIVATE_KEY }}
-          owner: yuki-2525
-          repositories: vpm_sakurayuki_dev
-
-      - name: Update Website
-        uses: peter-evans/repository-dispatch@v3
-        with:
-          token: ${{ steps.generate_token.outputs.token }}
-          repository: yuki-2525/vpm_sakurayuki_dev
-          event-type: automatic-vpm-update
-          client-payload: '{"env": "dev"}'
