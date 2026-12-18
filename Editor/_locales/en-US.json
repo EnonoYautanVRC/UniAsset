@@ -44,6 +44,7 @@
   "import_settings": "Import Settings",
   "exclude_folder_settings": "Exclude Folder Settings",
   "icon_size": "Icon Size",
+  "item_size": "Item Size",
   "font_size": "Font Size",
   "show_folder_thumbnail": "Show Folder Thumbnail",
   "generate_folder_thumbnail": "Generate Folder Thumbnail",

@@ -44,6 +44,7 @@
   "import_settings": "インポート設定",
   "exclude_folder_settings": "除外フォルダ設定",
   "icon_size": "アイコンサイズ",
+  "item_size": "アイテムサイズ",
   "font_size": "フォントサイズ",
   "show_folder_thumbnail": "フォルダサムネイルを表示",
   "generate_folder_thumbnail": "フォルダサムネイルを生成",
