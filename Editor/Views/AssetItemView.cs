@@ -500,6 +500,10 @@ namespace UnityEditorAssetBrowser.Views
                 // （Editor/_icons/open-external.png）を優先し、これは読み込み失敗時の次点。
                 // 鎖（Linked）は「リンク/接続」に読めるため外してある。
                 { "open_default", new[] { "SceneViewVisibility", "TimelineEye", "EditCollider", "ViewToolZoom", "DefaultAsset Icon", "TextAsset Icon" } },
+                // その他の操作（UnityPackage行の三点メニュー）: 組み込みの Menu アイコン。
+                // ダークテーマでは d_ プレフィックスが付いて d__Menu になる。
+                // 次点は MoreOptions / more 系、最後にペインオプション系。
+                { "more", new[] { "_Menu", "MoreOptions", "more", "pane options", "LookDevPaneOption" } },
             };
 
         /// <summary>ファイル行ボタン用 GUIContent のキャッシュ（キー: 操作:テーマ:ツールチップ）</summary>
