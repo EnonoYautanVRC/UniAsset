@@ -74,20 +74,23 @@ namespace UnityEditorAssetBrowser.Services
         /// <param name="forceImportToCategoryFolder">カテゴリフォルダへのインポートを強制するかどうか（nullの場合は設定に従う）</param>
         /// <param name="showDialog">インポートダイアログを表示するかどうか（nullの場合は設定に従う）</param>
         /// <param name="onPreImportError">インポート開始前のエラー通知コールバック</param>
+        /// <param name="onImportStarted">AssetDatabase.ImportPackage 呼び出し直前の通知コールバック</param>
         public static void ImportPackageAndSetThumbnails(
             string packagePath, 
             string imagePath, 
             string category, 
             bool? forceImportToCategoryFolder = null,
             bool? showDialog = null,
-            Action<string>? onPreImportError = null)
+            Action<string>? onPreImportError = null,
+            Action? onImportStarted = null)
             => _ = ImportPackageAndSetThumbnailsAsync(
                 packagePath,
                 imagePath,
                 category,
                 forceImportToCategoryFolder,
                 showDialog,
-                onPreImportError);
+                onPreImportError,
+                onImportStarted);
 
         public static async Task ImportPackageAndSetThumbnailsAsync(
             string packagePath,
@@ -95,7 +98,8 @@ namespace UnityEditorAssetBrowser.Services
             string category,
             bool? forceImportToCategoryFolder = null,
             bool? showDialog = null,
-            Action<string>? onPreImportError = null)
+            Action<string>? onPreImportError = null,
+            Action? onImportStarted = null)
         {
             bool generateThumbnail = EditorPrefs.GetBool(PREFS_KEY_GENERATE_FOLDER_THUMBNAIL, true);
             var beforeFolders = generateThumbnail ? GetAssetFolders() : new List<string>();
@@ -159,12 +163,14 @@ namespace UnityEditorAssetBrowser.Services
                 if (!generateThumbnail && !isModified)
                 {
                     bool dialog = showDialog ?? EditorPrefs.GetBool(PREFS_KEY_SHOW_IMPORT_DIALOG, true);
+                    onImportStarted?.Invoke();
                     AssetDatabase.ImportPackage(pathToImport, dialog);
                     return;
                 }
 
                 {
                     bool dialog = showDialog ?? EditorPrefs.GetBool(PREFS_KEY_SHOW_IMPORT_DIALOG, true);
+                    onImportStarted?.Invoke();
                     AssetDatabase.ImportPackage(pathToImport, dialog);
                 }
 
