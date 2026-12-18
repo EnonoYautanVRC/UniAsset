@@ -81,6 +81,7 @@ namespace UnityEditorAssetBrowser.Views
             {
                 DebugLogger.Log("Clear search button clicked");
                 _searchViewModel.ClearSearchCriteria();
+                ResetInputBuffers();
                 _paginationViewModel.ResetPage();
                 GUI.changed = true;
             }
@@ -334,7 +335,8 @@ namespace UnityEditorAssetBrowser.Views
         }
 
         /// <summary>
-        /// タブの変更をチェックし、変更された場合は検索欄をリセット
+        /// タブの変更をチェックし、タブごとの検索条件へ切り替える
+        /// 検索条件はタブごとに保持され、タブ切替ではクリアしない
         /// </summary>
         private void CheckTabChange()
         {
@@ -348,16 +350,32 @@ namespace UnityEditorAssetBrowser.Views
                 currentTab = 0;
             }
 
-            // タブが変更された場合
+            // 検索条件のタブが表示タブとずれている場合は合わせる
+            // （通常のタブ切替では MainView 側で切り替え済み）
+            if (_searchViewModel.CurrentTab != currentTab)
+            {
+                _searchViewModel.SetCurrentTab(currentTab);
+            }
+
+            // タブが変更された場合は入力バッファを捨て、
+            // 切り替え先タブの検索条件から表示し直す
             if (_lastSelectedTab != -1 && _lastSelectedTab != currentTab)
             {
-                // 検索条件をクリア
-                _searchViewModel.ClearSearchCriteria();
-                _paginationViewModel.ResetPage();
+                ResetInputBuffers();
                 GUI.changed = true;
             }
 
             _lastSelectedTab = currentTab;
+        }
+
+        /// <summary>
+        /// 検索欄の入力バッファを破棄する
+        /// 次回描画時に現在の検索条件から初期化される
+        /// </summary>
+        public void ResetInputBuffers()
+        {
+            _inputValues.Clear();
+            _committedValues.Clear();
         }
 
         private void DrawSearchInput(string currentValue, System.Action<string> onValueChanged, string controlName)

@@ -79,6 +79,18 @@ namespace UnityEditorAssetBrowser.Models
             => CurrentPage = 0;
 
         /// <summary>
+        /// 保存されていたページ番号を復元する（総ページ数でのクランプは表示時に行う）
+        /// </summary>
+        public void RestorePage(int page)
+            => CurrentPage = Math.Max(0, page);
+
+        /// <summary>
+        /// 現在のページを総ページ数の範囲内に収める
+        /// </summary>
+        public void ClampPage(int totalPages)
+            => CurrentPage = Math.Min(CurrentPage, Math.Max(0, totalPages - 1));
+
+        /// <summary>
         /// 次のページに移動
         /// </summary>
         /// <param name="totalPages">総ページ数</param>

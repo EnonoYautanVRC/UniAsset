@@ -31,6 +31,9 @@ namespace UnityEditorAssetBrowser.ViewModels
         /// </summary>
         public SearchCriteria SearchCriteria { get; private set; } = new();
 
+        /// <summary>現在のタブインデックス</summary>
+        public int CurrentTab => _currentTab;
+
         /// <summary>
         /// コンストラクタ
         /// </summary>
@@ -74,6 +77,38 @@ namespace UnityEditorAssetBrowser.ViewModels
             
             SearchCriteria = new SearchCriteria();
             _tabSearchCriteria[_currentTab] = SearchCriteria.Clone();
+        }
+
+        /// <summary>
+        /// 表示状態の保存用に、タブごとの検索条件のコピーを取得する
+        /// </summary>
+        public Dictionary<int, SearchCriteria> CaptureTabCriteria()
+        {
+            var result = new Dictionary<int, SearchCriteria>();
+            foreach (var pair in _tabSearchCriteria)
+            {
+                result[pair.Key] = pair.Value.Clone();
+            }
+            result[_currentTab] = SearchCriteria.Clone();
+            return result;
+        }
+
+        /// <summary>
+        /// 保存されていたタブごとの検索条件を復元する
+        /// データベースの有無に関わらず、現在のタブと条件をそのまま戻す
+        /// </summary>
+        public void RestoreTabCriteria(int currentTab, Dictionary<int, SearchCriteria> criteriaByTab)
+        {
+            _tabSearchCriteria.Clear();
+            foreach (var pair in criteriaByTab)
+            {
+                _tabSearchCriteria[pair.Key] = pair.Value.Clone();
+            }
+
+            _currentTab = currentTab;
+            SearchCriteria = _tabSearchCriteria.TryGetValue(currentTab, out var criteria)
+                ? criteria.Clone()
+                : new SearchCriteria();
         }
 
         /// <summary>

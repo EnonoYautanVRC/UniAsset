@@ -40,6 +40,13 @@ namespace UnityEditorAssetBrowser.Views
 
         /// <summary>スクロール位置</summary>
         private Vector2 _scrollPosition;
+
+        /// <summary>スクロール位置（表示状態の保存・復元用）</summary>
+        public Vector2 ScrollPosition
+        {
+            get => _scrollPosition;
+            set => _scrollPosition = value;
+        }
         
         /// <summary> アイテムのキャッシュ</summary>
         private List<IDatabaseItem>? _cachedItems = null;
@@ -130,6 +137,12 @@ namespace UnityEditorAssetBrowser.Views
 
             if (_cachedItems != null)
             {
+                // 復元したページが総ページ数を超えていたら範囲内に収める
+                // （リスト選択画面では件数が実態と合わないため対象外）
+                if (!(_paginationViewModel.SelectedTab == 4 && _assetBrowserViewModel.CurrentList == null))
+                {
+                    _paginationViewModel.ClampPageToItemCount(_cachedItems.Count);
+                }
                 DrawSearchResult(_cachedItems);
                 DrawContentArea(_cachedItems);
             }
@@ -247,6 +260,7 @@ namespace UnityEditorAssetBrowser.Views
                         _assetBrowserViewModel.CurrentList = null;
                         _paginationViewModel.ResetPage();
                         _searchViewModel.ClearSearchCriteria(); // クエリをクリアして全リスト表示に戻す（オプション）
+                        _searchView.ResetInputBuffers();
                         _cachedItems = null; 
                         if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
                         return;
@@ -289,6 +303,7 @@ namespace UnityEditorAssetBrowser.Views
                 _assetBrowserViewModel.CurrentList = list;
                 _paginationViewModel.ResetPage();
                 _searchViewModel.ClearSearchCriteria();
+                _searchView.ResetInputBuffers();
                 _cachedItems = null;
                 if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
             }

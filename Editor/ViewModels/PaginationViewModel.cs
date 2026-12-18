@@ -88,6 +88,24 @@ namespace UnityEditorAssetBrowser.ViewModels
         }
 
         /// <summary>
+        /// 保存されていたページ番号を復元する
+        /// ページ変更イベントは発火しない（スクロール位置も併せて復元するため）
+        /// </summary>
+        public void RestorePage(int page)
+        {
+            _paginationInfo.RestorePage(page);
+        }
+
+        /// <summary>
+        /// 復元したページが総ページ数を超えていたら範囲内に収める
+        /// ページ変更イベントは発火しない
+        /// </summary>
+        public void ClampPageToItemCount(int totalItems)
+        {
+            _paginationInfo.ClampPage(GetTotalPages(totalItems));
+        }
+
+        /// <summary>
         /// 次のページに移動
         /// </summary>
         /// <param name="totalPages">総ページ数</param>
