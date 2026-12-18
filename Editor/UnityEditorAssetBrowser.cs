@@ -44,6 +44,45 @@ namespace UnityEditorAssetBrowser
 
         /// <summary>アセットアイテムビュー</summary>
         private AssetItemView _assetItemView = null!;
+
+        /// <summary>最後に保存した表示状態の指紋（変更検知用）</summary>
+        private UiStateFingerprint _savedFingerprint;
+        private bool _hasSavedFingerprint;
+        private double _lastUiStateSaveTime;
+
+        /// <summary>
+        /// 表示状態の変更検知用の軽量な指紋
+        /// 検索条件の変更は SearchCriteria.Version の変化で拾う
+        /// （クエリ・詳細検索の変更で進む。フィルターはUIから変更できないため
+        ///   OnDisable 時の無条件保存で拾う）
+        /// </summary>
+        private struct UiStateFingerprint : IEquatable<UiStateFingerprint>
+        {
+            public int Tab;
+            public int Page;
+            public int CriteriaVersion;
+            public int ListId;
+            public int ListType;
+            public int FoldoutVersion;
+            public float ScrollX;
+            public float ScrollY;
+
+            public bool Equals(UiStateFingerprint other)
+                => Tab == other.Tab
+                   && Page == other.Page
+                   && CriteriaVersion == other.CriteriaVersion
+                   && ListId == other.ListId
+                   && ListType == other.ListType
+                   && FoldoutVersion == other.FoldoutVersion
+                   && ScrollX.Equals(other.ScrollX)
+                   && ScrollY.Equals(other.ScrollY);
+
+            public override bool Equals(object? obj)
+                => obj is UiStateFingerprint other && Equals(other);
+
+            public override int GetHashCode()
+                => HashCode.Combine(Tab, Page, CriteriaVersion, ListId, ListType, FoldoutVersion, ScrollX, ScrollY);
+        }
         #endregion
 
         #region Unity Editor Window Methods
@@ -87,6 +126,7 @@ namespace UnityEditorAssetBrowser
             InitializeServices();
             InitializeViewModels();
             InitializeViews();
+            RestoreUiState();
 
             // バージョンチェックを実行
             try
@@ -158,8 +198,106 @@ namespace UnityEditorAssetBrowser
         /// </summary>
         private void OnDisable()
         {
+            // ドメインリロード前にも呼ばれるため、ここで確実に保存する
+            SaveUiState();
             LocalizationService.Instance.OnLanguageChanged -= UpdateTitle;
             ImageServices.UnregisterRepaintTarget(this);
+        }
+
+        /// <summary>
+        /// SessionState に保存されていた表示状態を復元する
+        /// スクリプトを含むパッケージのインポートでドメインリロードが起きても、
+        /// タブ・ページ・検索条件・スクロール位置・選択中リストが戻る
+        /// </summary>
+        private void RestoreUiState()
+        {
+            var state = UiStateStore.Load();
+            if (state == null) return;
+
+            int tab = Math.Clamp(state.selectedTab, 0, 4);
+            // BOOTHLM未設定でリストタブを復元しても表示できないため先頭タブへ戻す
+            if (tab == 4 && string.IsNullOrEmpty(DatabaseService.GetBOOTHLMDataPath()))
+            {
+                tab = 0;
+            }
+
+            _paginationViewModel.SelectedTab = tab;
+            // 総ページ数でのクランプは表示時（MainView）に行う
+            _paginationViewModel.RestorePage(state.currentPage);
+            _searchViewModel.RestoreTabCriteria(tab, UiStateStore.ToCriteriaDictionary(state));
+
+            _assetBrowserViewModel.CurrentList = state.hasCurrentList
+                ? DatabaseService.GetBOOTHLMLists()
+                    .FirstOrDefault(list => list.Id == state.currentListId
+                                            && (int)list.Type == state.currentListType)
+                : null;
+
+            _mainView.ScrollPosition = new Vector2(
+                SanitizeScroll(state.scrollX),
+                SanitizeScroll(state.scrollY));
+            _assetItemView.RestoreOpenFoldouts(state.openMemoFoldouts, state.openPackageFoldouts);
+
+            _savedFingerprint = CaptureFingerprint();
+            _hasSavedFingerprint = true;
+            _lastUiStateSaveTime = EditorApplication.timeSinceStartup;
+        }
+
+        private static float SanitizeScroll(float value)
+            => float.IsNaN(value) || float.IsInfinity(value) ? 0f : Math.Max(0f, value);
+
+        private UiStateFingerprint CaptureFingerprint()
+        {
+            var list = _assetBrowserViewModel.CurrentList;
+            var scroll = _mainView.ScrollPosition;
+            return new UiStateFingerprint
+            {
+                Tab = _paginationViewModel.SelectedTab,
+                Page = _paginationViewModel.CurrentPage,
+                CriteriaVersion = _searchViewModel.SearchCriteria.Version,
+                ListId = list?.Id ?? -1,
+                ListType = list != null ? (int)list.Type : -1,
+                FoldoutVersion = _assetItemView.FoldoutVersion,
+                ScrollX = scroll.x,
+                ScrollY = scroll.y,
+            };
+        }
+
+        /// <summary>
+        /// 現在の表示状態を SessionState へ保存する
+        /// </summary>
+        private void SaveUiState()
+        {
+            if (_mainView == null || _paginationViewModel == null
+                || _searchViewModel == null || _assetBrowserViewModel == null
+                || _assetItemView == null)
+            {
+                return;
+            }
+
+            UiStateStore.Save(UiStateStore.Capture(
+                _paginationViewModel.SelectedTab,
+                _paginationViewModel.CurrentPage,
+                _mainView.ScrollPosition,
+                _assetBrowserViewModel.CurrentList,
+                _searchViewModel.CaptureTabCriteria(),
+                _assetItemView.CaptureOpenMemoFoldouts(),
+                _assetItemView.CaptureOpenPackageFoldouts()));
+
+            _savedFingerprint = CaptureFingerprint();
+            _hasSavedFingerprint = true;
+            _lastUiStateSaveTime = EditorApplication.timeSinceStartup;
+        }
+
+        /// <summary>
+        /// 表示状態が変わっていたら保存する
+        /// 描画経路で呼ばれるため、指紋比較のみで判定し保存は間引く
+        /// </summary>
+        private void SaveUiStateIfChanged()
+        {
+            var fingerprint = CaptureFingerprint();
+            if (_hasSavedFingerprint && fingerprint.Equals(_savedFingerprint)) return;
+            if (EditorApplication.timeSinceStartup - _lastUiStateSaveTime < 0.25) return;
+            SaveUiState();
         }
 
         private void UpdateTitle()
@@ -185,6 +323,7 @@ namespace UnityEditorAssetBrowser
         private void OnGUI()
         {
             _mainView.DrawMainWindow();
+            SaveUiStateIfChanged();
         }
 
         /// <summary>

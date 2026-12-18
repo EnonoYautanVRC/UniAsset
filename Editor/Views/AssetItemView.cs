@@ -65,6 +65,39 @@ namespace UnityEditorAssetBrowser.Views
         /// <summary>UnityPackageのフォールドアウト状態</summary>
         private readonly Dictionary<string, bool> _unityPackageFoldouts = new();
 
+        /// <summary>フォールドアウト開閉の世代（表示状態の変更検知用）</summary>
+        public int FoldoutVersion { get; private set; }
+
+        /// <summary>開いているメモフォールドアウトのキー一覧（表示状態の保存用）</summary>
+        public List<string> CaptureOpenMemoFoldouts()
+            => _memoFoldouts.Where(pair => pair.Value).Select(pair => pair.Key).ToList();
+
+        /// <summary>開いているUnityPackageフォールドアウトのキー一覧（表示状態の保存用）</summary>
+        public List<string> CaptureOpenPackageFoldouts()
+            => _unityPackageFoldouts.Where(pair => pair.Value).Select(pair => pair.Key).ToList();
+
+        /// <summary>保存されていたフォールドアウトの開閉状態を復元する</summary>
+        public void RestoreOpenFoldouts(List<string>? openMemoFoldouts, List<string>? openPackageFoldouts)
+        {
+            _memoFoldouts.Clear();
+            if (openMemoFoldouts != null)
+            {
+                foreach (string key in openMemoFoldouts)
+                {
+                    if (!string.IsNullOrEmpty(key)) _memoFoldouts[key] = true;
+                }
+            }
+
+            _unityPackageFoldouts.Clear();
+            if (openPackageFoldouts != null)
+            {
+                foreach (string key in openPackageFoldouts)
+                {
+                    if (!string.IsNullOrEmpty(key)) _unityPackageFoldouts[key] = true;
+                }
+            }
+        }
+
         // 色を循環させる（赤、青、緑、黄、紫、水色）
         private static readonly Color[] LineColors = new Color[]
         {
@@ -253,6 +286,7 @@ namespace UnityEditorAssetBrowser.Views
             if (Event.current.type == EventType.MouseDown && boxRect.Contains(Event.current.mousePosition))
             {
                 _memoFoldouts[memoKey] = !_memoFoldouts[memoKey];
+                FoldoutVersion++;
                 GUI.changed = true;
                 Event.current.Use();
             }
@@ -692,16 +726,22 @@ namespace UnityEditorAssetBrowser.Views
                 if (Event.current.type == EventType.MouseDown && boxRect.Contains(Event.current.mousePosition))
                 {
                     _unityPackageFoldouts[foldoutKey] = !_unityPackageFoldouts[foldoutKey];
+                    FoldoutVersion++;
                     DebugLogger.Log($"{fileTypeKey} foldout toggled for {itemName}: {_unityPackageFoldouts[foldoutKey]}");
                     Event.current.Use();
                 }
 
                 // フォールドアウトとラベルを描画
-                _unityPackageFoldouts[foldoutKey] = EditorGUI.Foldout(
+                bool newFoldoutValue = EditorGUI.Foldout(
                     foldoutRect,
                     _unityPackageFoldouts[foldoutKey],
                     ""
                 );
+                if (newFoldoutValue != _unityPackageFoldouts[foldoutKey])
+                {
+                    _unityPackageFoldouts[foldoutKey] = newFoldoutValue;
+                    FoldoutVersion++;
+                }
                 EditorGUI.LabelField(labelRect, GetFileTypeLabel(fileTypeKey), GUIStyleManager.Label);
 
                 if (_unityPackageFoldouts[foldoutKey])
