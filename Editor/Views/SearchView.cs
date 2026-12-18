@@ -82,7 +82,6 @@ namespace UnityEditorAssetBrowser.Views
                 DebugLogger.Log("Clear search button clicked");
                 _searchViewModel.ClearSearchCriteria();
                 _paginationViewModel.ResetPage();
-                OnSearchResultChanged();
                 GUI.changed = true;
             }
 
@@ -335,40 +334,6 @@ namespace UnityEditorAssetBrowser.Views
         }
 
         /// <summary>
-        /// 検索結果が変更された時の処理
-        /// 画像キャッシュを新しい表示アイテムに更新する
-        /// </summary>
-        private void OnSearchResultChanged()
-        {
-            // 現在のタブの新しい検索結果を取得
-            var filteredItems = GetCurrentTabFilteredItems();
-            var sortedItems = _assetBrowserViewModel.SortItems(filteredItems);
-            var pageItems = _paginationViewModel.GetCurrentPageItems(sortedItems);
-
-            // 検索結果数に応じてキャッシュサイズを調整
-            ImageServices.Instance.AdaptCacheSizeToSearchResults(filteredItems.Count);
-
-            // 画像キャッシュを新しい表示アイテムに更新
-            ImageServices.Instance.UpdateVisibleImages(pageItems);
-        }
-
-        /// <summary>
-        /// 現在のタブのフィルターされたアイテムを取得
-        /// </summary>
-        private List<IDatabaseItem> GetCurrentTabFilteredItems()
-        {
-            return _paginationViewModel.SelectedTab switch
-            {
-                0 => _assetBrowserViewModel.GetFilteredAvatars(),
-                1 => _assetBrowserViewModel.GetFilteredItems(),
-                2 => _assetBrowserViewModel.GetFilteredWorldObjects(),
-                3 => _assetBrowserViewModel.GetFilteredOthers(),
-                4 => _assetBrowserViewModel.GetListTabItems(),
-                _ => new List<IDatabaseItem>()
-            };
-        }
-
-        /// <summary>
         /// タブの変更をチェックし、変更された場合は検索欄をリセット
         /// </summary>
         private void CheckTabChange()
@@ -389,7 +354,6 @@ namespace UnityEditorAssetBrowser.Views
                 // 検索条件をクリア
                 _searchViewModel.ClearSearchCriteria();
                 _paginationViewModel.ResetPage();
-                OnSearchResultChanged();
                 GUI.changed = true;
             }
 
@@ -429,7 +393,6 @@ namespace UnityEditorAssetBrowser.Views
                 onValueChanged(newValue);
                 _committedValues[controlName] = newValue;
                 _paginationViewModel.ResetPage();
-                OnSearchResultChanged();
                 GUI.changed = true;
             }
             // 自動検索OFFの場合、Enterキーでコミットして検索
@@ -438,7 +401,6 @@ namespace UnityEditorAssetBrowser.Views
                 onValueChanged(_inputValues[controlName]);
                 _committedValues[controlName] = _inputValues[controlName];
                 _paginationViewModel.ResetPage();
-                OnSearchResultChanged();
                 GUI.changed = true;
                 Event.current.Use();
             }

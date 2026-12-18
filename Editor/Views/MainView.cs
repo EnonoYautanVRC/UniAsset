@@ -43,6 +43,15 @@ namespace UnityEditorAssetBrowser.Views
         
         /// <summary> アイテムのキャッシュ</summary>
         private List<IDatabaseItem>? _cachedItems = null;
+
+        // _cachedItems を計算した時点の条件（いずれかが変わったら再計算）
+        private SearchCriteria? _cachedCriteria;
+        private int _cachedCriteriaVersion = -1;
+        private int _cachedTab = -1;
+        private AssetBrowserViewModel.SortMethod _cachedSortMethod;
+        private int _cachedDatabaseGeneration = -1;
+        private int _cachedCategoryGeneration = -1;
+        private BOOTHLMList? _cachedList;
         private List<IDatabaseItem> _cachedPageItems = new List<IDatabaseItem>();
         private List<IDatabaseItem>? _pageSource;
         private int _cachedPage = -1;
@@ -82,7 +91,9 @@ namespace UnityEditorAssetBrowser.Views
             _assetBrowserViewModel.SortMethodChanged += () =>
             {
                 if (_cachedItems == null) return;
+                // 全件の再フィルタはせず、キャッシュ済みリストの再ソートのみ行う
                 _cachedItems = _assetBrowserViewModel.SortItems(_cachedItems);
+                _cachedSortMethod = _assetBrowserViewModel.CurrentSortMethod;
                 InvalidatePageCache();
             };
 
@@ -107,9 +118,10 @@ namespace UnityEditorAssetBrowser.Views
             DrawTabBar();
             _searchView.DrawSearchField();
 
-            if (Event.current.type == EventType.Used || _cachedItems == null)
+            if (IsItemCacheDirty())
             {
                 _cachedItems = _searchView.GetSearchResult();
+                RememberItemCacheKey();
                 InvalidatePageCache();
             }
 
@@ -367,6 +379,36 @@ namespace UnityEditorAssetBrowser.Views
             {
                 _assetItemView.ShowAvatarItem(item);
             }
+        }
+
+        /// <summary>
+        /// アイテムキャッシュの再計算が必要かどうか
+        /// 検索条件（参照＋Version）、タブ、ソート、データベース世代、
+        /// カテゴリ設定世代、選択中リストのいずれかが変わったら再計算する
+        /// </summary>
+        private bool IsItemCacheDirty()
+        {
+            if (_cachedItems == null) return true;
+            var criteria = _searchViewModel.SearchCriteria;
+            return !ReferenceEquals(_cachedCriteria, criteria)
+                || _cachedCriteriaVersion != criteria.Version
+                || _cachedTab != _paginationViewModel.SelectedTab
+                || _cachedSortMethod != _assetBrowserViewModel.CurrentSortMethod
+                || _cachedDatabaseGeneration != _assetBrowserViewModel.DatabaseGeneration
+                || _cachedCategoryGeneration != _assetBrowserViewModel.CategoryGeneration
+                || !ReferenceEquals(_cachedList, _assetBrowserViewModel.CurrentList);
+        }
+
+        private void RememberItemCacheKey()
+        {
+            var criteria = _searchViewModel.SearchCriteria;
+            _cachedCriteria = criteria;
+            _cachedCriteriaVersion = criteria.Version;
+            _cachedTab = _paginationViewModel.SelectedTab;
+            _cachedSortMethod = _assetBrowserViewModel.CurrentSortMethod;
+            _cachedDatabaseGeneration = _assetBrowserViewModel.DatabaseGeneration;
+            _cachedCategoryGeneration = _assetBrowserViewModel.CategoryGeneration;
+            _cachedList = _assetBrowserViewModel.CurrentList;
         }
 
         private void InvalidatePageCache()
