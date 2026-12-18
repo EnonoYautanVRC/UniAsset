@@ -86,6 +86,7 @@ namespace UnityEditorAssetBrowser.Views
             {
                 _scrollPosition = Vector2.zero;
                 InvalidatePageCache();
+                _assetItemView.InvalidatePathExistsCache();
             };
 
             _assetBrowserViewModel.SortMethodChanged += () =>
@@ -123,6 +124,8 @@ namespace UnityEditorAssetBrowser.Views
                 _cachedItems = _searchView.GetSearchResult();
                 RememberItemCacheKey();
                 InvalidatePageCache();
+                // 表示アイテムが変わるタイミングでパス存在判定も取り直す
+                _assetItemView.InvalidatePathExistsCache();
             }
 
             if (_cachedItems != null)

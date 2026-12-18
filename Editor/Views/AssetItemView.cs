@@ -28,6 +28,37 @@ namespace UnityEditorAssetBrowser.Views
             @"^[a-z]\d+$",
             RegexOptions.Compiled | RegexOptions.CultureInvariant);
         private readonly Dictionary<string, string> _packageLabelCache = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>パス存在判定のキャッシュ（毎OnGUIのstat回避用）</summary>
+        private readonly Dictionary<string, bool> _pathExistsCache = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// パス存在判定のキャッシュを破棄する
+        /// DB更新・ページ切替・表示アイテム変更時に呼ばれる
+        /// </summary>
+        public void InvalidatePathExistsCache()
+        {
+            _pathExistsCache.Clear();
+        }
+
+        private bool PathExistsCached(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            if (_pathExistsCache.TryGetValue(path, out var exists)) return exists;
+            exists = Directory.Exists(path) || File.Exists(path);
+            _pathExistsCache[path] = exists;
+            return exists;
+        }
+
+        private string? FirstExistingPath(string[]? itemPaths)
+        {
+            foreach (string path in itemPaths ?? Array.Empty<string>())
+            {
+                if (PathExistsCached(path)) return path;
+            }
+            return null;
+        }
+
         /// <summary>メモのフォールドアウト状態</summary>
         private readonly Dictionary<string, bool> _memoFoldouts = new();
 
@@ -120,14 +151,15 @@ namespace UnityEditorAssetBrowser.Views
         {
             EditorGUILayout.Space(5);
             DrawSetFolderThumbnailButton(imagePath);
-            DrawExplorerOpenButton(itemPaths);
+            string? existingPath = FirstExistingPath(itemPaths);
+            DrawExplorerOpenButton(existingPath);
 
             if (boothItemId > 0)
             {
                 DrawBoothOpenButton(boothItemId);
             }
 
-            if (!(itemPaths ?? Array.Empty<string>()).Any(path => Directory.Exists(path) || File.Exists(path)))
+            if (existingPath == null)
             {
                 EditorGUILayout.HelpBox(LocalizationService.Instance.GetString("download_data_missing"), MessageType.Info);
             }
@@ -258,7 +290,7 @@ namespace UnityEditorAssetBrowser.Views
 
             // URLまたはローカルファイルパスのチェック
             bool isUrl = imagePath.StartsWith("http://") || imagePath.StartsWith("https://");
-            if (isUrl || File.Exists(imagePath))
+            if (isUrl || PathExistsCached(imagePath))
             {
                 var texture = ImageServices.Instance.LoadTexture(imagePath);
                 if (texture == null) return;
@@ -283,11 +315,9 @@ namespace UnityEditorAssetBrowser.Views
         /// <summary>
         /// "Explorerで開く"ボタンの描画
         /// </summary>
-        /// <param name="itemPaths">アイテムの保存場所</param>
-        private void DrawExplorerOpenButton(string[] itemPaths)
+        /// <param name="itemPath">存在するアイテムの保存場所（無ければnull）</param>
+        private void DrawExplorerOpenButton(string? itemPath)
         {
-            var itemPath = (itemPaths ?? Array.Empty<string>())
-                .FirstOrDefault(path => Directory.Exists(path) || File.Exists(path));
             if (string.IsNullOrEmpty(itemPath)) return;
 
             if (GUILayout.Button(LocalizationService.Instance.GetString("open_explorer"), GUIStyleManager.Button, GUILayout.Width(150)))
@@ -882,6 +912,7 @@ namespace UnityEditorAssetBrowser.Views
             _cachedFileTypeGroups.Clear();
             _cachedPackageDisplayGroups.Clear();
             _packageLabelCache.Clear();
+            InvalidatePathExistsCache();
         }
     }
 }
