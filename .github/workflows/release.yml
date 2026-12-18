@@ -3,7 +3,7 @@ name: Build Release
 on: 
   workflow_dispatch:
   push:
-    branches: "main"
+    branches: "stem"
 
 permissions:
   contents: write
@@ -60,7 +60,7 @@ jobs:
       - uses: rickstaa/action-contains-tag@v1
         id: contains_tag
         with:
-          reference: "main"
+          reference: "stem"
           tag: "${{ steps.version.outputs.value }}"
           frail: false
 
