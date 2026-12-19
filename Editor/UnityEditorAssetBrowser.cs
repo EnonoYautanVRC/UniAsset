@@ -215,8 +215,8 @@ namespace UnityEditorAssetBrowser
             if (state == null) return;
 
             int tab = Math.Clamp(state.selectedTab, 0, 4);
-            // BOOTHLM未設定でリストタブを復元しても表示できないため先頭タブへ戻す
-            if (tab == 4 && string.IsNullOrEmpty(DatabaseService.GetBOOTHLMDataPath()))
+            // BOOTHLMデータベースが無い状態でリストタブを復元しても表示できないため先頭タブへ戻す
+            if (tab == 4 && !DatabaseService.HasBOOTHLMDatabase())
             {
                 tab = 0;
             }

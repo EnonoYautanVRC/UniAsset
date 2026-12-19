@@ -176,6 +176,14 @@ namespace UnityEditorAssetBrowser.Views
             EditorGUILayout.BeginVertical();
             EditorGUILayout.Space(4);
 
+            // リストタブ選択中にBOOTHLMが無効化された場合など、
+            // 表示できないタブが選択されたままにならないよう先頭へ戻す
+            if (_paginationViewModel.SelectedTab == 4 && !DatabaseService.HasBOOTHLMDatabase())
+            {
+                _paginationViewModel.SelectedTab = 0;
+                _searchViewModel.SetCurrentTab(0);
+            }
+
             bool isListSelection = _paginationViewModel.SelectedTab == 4
                 && _assetBrowserViewModel.CurrentList == null;
 
@@ -223,7 +231,7 @@ namespace UnityEditorAssetBrowser.Views
         /// </summary>
         private void DrawTabBar()
         {
-            bool hasListTab = !string.IsNullOrEmpty(DatabaseService.GetBOOTHLMDataPath());
+            bool hasListTab = DatabaseService.HasBOOTHLMDatabase();
 
             // 表示用インデックスと実際のタブIDを分離して管理
             var tabIds = new List<int> { 0, 1, 2, 3 };
