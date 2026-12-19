@@ -220,14 +220,18 @@ namespace UnityEditorAssetBrowser.Views
                 menu.ShowAsContext();
             }
 
-            if (resultCount.HasValue)
-            {
-                var countLabel = string.Format(
+            // 件数ラベルは件数が無いときも空文字で常時描く。
+            // 条件付きで描くと、LayoutとRepaintの間に件数が生まれた
+            // フレームでコントロール数が食い違い、GUILayoutの
+            // 状態不整合エラーになるため（呼び出し側でもLayout時点の
+            // 件数で固定しているが、描画側でも条件自体を無くしておく）
+            var countLabel = resultCount.HasValue
+                ? string.Format(
                     LocalizationService.Instance.GetString("search_result_count"),
-                    resultCount.Value);
-                var countWidth = GUIStyleManager.Label.CalcSize(new GUIContent(countLabel)).x + 5;
-                EditorGUILayout.LabelField(countLabel, GUIStyleManager.Label, GUILayout.Width(countWidth));
-            }
+                    resultCount.Value)
+                : string.Empty;
+            var countWidth = GUIStyleManager.Label.CalcSize(new GUIContent(countLabel)).x + 5;
+            EditorGUILayout.LabelField(countLabel, GUIStyleManager.Label, GUILayout.Width(countWidth));
             EditorGUILayout.EndHorizontal();
 
             EditorGUILayout.EndVertical();
