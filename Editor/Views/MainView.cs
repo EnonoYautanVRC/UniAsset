@@ -93,6 +93,15 @@ namespace UnityEditorAssetBrowser.Views
         private float _effectiveCardHeight;
         // 1行増やすために許容するカード高さの詰め幅の上限
         private const float MaxCardSqueeze = 32f;
+        // 横方向も同様に、余りをカード幅へ配分した実カード幅と列数。
+        // 表示数計算と描画で同じ値を使うため、ここに保持する
+        private float _effectiveCardWidth;
+        private int _gridColumns = 1;
+        // カード幅を設定値からずらしてよい上限（詰め・広げ共通）。
+        // 縦の詰め幅上限 32px と揃えつつ、小さいアイテムサイズでは
+        // 設定値の 20% までに抑えて極端な変形を避ける
+        private const float MaxCardWidthDeviation = 32f;
+        private const float MaxCardWidthDeviationRatio = 0.2f;
 
         /// <summary>
         /// コンストラクタ
@@ -389,6 +398,56 @@ namespace UnityEditorAssetBrowser.Views
         }
 
         /// <summary>
+        /// 列数と実カード幅を決める。余りを右に空白として残さず、
+        /// カード幅へ均等に配分して一覧幅いっぱいに広げる。
+        /// あと少しで1列増やせる場合は、カード幅を少し詰めて増やす。
+        /// どちらも実カード幅がアイテムサイズ設定に近い方を選ぶ
+        /// （空白ゼロを保ちつつ、設定値からのずれを最小にするため）。
+        /// ずれが上限を超える場合は無理に合わせず、空白が残る方を選ぶ
+        /// </summary>
+        private static int ComputeGridColumns(float availableWidth, float itemSize, out float cardWidth)
+        {
+            // 一覧幅自体がカード1枚分に満たない場合は、はみ出させず幅に合わせる
+            if (availableWidth <= itemSize)
+            {
+                cardWidth = Mathf.Max(1f, availableWidth);
+                return 1;
+            }
+
+            int columns = Mathf.Max(1,
+                Mathf.FloorToInt((availableWidth + GridSpacing) / (itemSize + GridSpacing)));
+            float maxDeviation = Mathf.Min(
+                MaxCardWidthDeviation, itemSize * MaxCardWidthDeviationRatio);
+
+            // 現在の列数のまま余りを配分した場合の幅（設定値以上になる）
+            float widenedWidth = FillWidth(availableWidth, columns);
+            // 1列増やして余りを配分した場合の幅（設定値未満になる）
+            float squeezedWidth = FillWidth(availableWidth, columns + 1);
+            bool widenedOk = widenedWidth - itemSize <= maxDeviation;
+            bool squeezedOk = itemSize - squeezedWidth <= maxDeviation;
+
+            if (squeezedOk && (!widenedOk
+                || itemSize - squeezedWidth <= widenedWidth - itemSize))
+            {
+                cardWidth = squeezedWidth;
+                return columns + 1;
+            }
+
+            // 広げ幅が上限を超える場合は上限で止める（空白が残るが、
+            // カードが極端に横長になるよりましなため）
+            cardWidth = widenedOk ? widenedWidth : itemSize + maxDeviation;
+            return columns;
+        }
+
+        /// <summary>
+        /// 指定列数で一覧幅いっぱいに広げた場合のカード幅
+        /// </summary>
+        private static float FillWidth(float availableWidth, int columns)
+        {
+            return (availableWidth - GridSpacing * (columns - 1)) / columns;
+        }
+
+        /// <summary>
         /// 一覧カラムの実寸とアイテムサイズから列数×行数を計算し、
         /// 1ページの表示数をスクロールなしで収まる件数に合わせる
         /// </summary>
@@ -397,10 +456,12 @@ namespace UnityEditorAssetBrowser.Views
             float itemSize = GUIStyleManager.ItemSize;
             // スクロールバー分は常時差し引く（表示有無で幅が変わって振動しないように）
             float availableWidth = leftWidth - 24f;
-            int columns = Mathf.Max(1,
-                Mathf.FloorToInt((availableWidth + GridSpacing) / (itemSize + GridSpacing)));
-            // カード高さは DrawItemCard の計算と同じ（サムネ + タイトル2行 + 作者1行 + 余白）
-            float cardHeight = itemSize + 4f + EditorGUIUtility.singleLineHeight * 3f;
+            int columns = ComputeGridColumns(availableWidth, itemSize, out float cardWidth);
+            _gridColumns = columns;
+            _effectiveCardWidth = cardWidth;
+            // カード高さは DrawItemCard の計算と同じ（サムネ + タイトル2行 + 作者1行 + 余白）。
+            // サムネ高さはカード幅に連動するため、設定値ではなく実カード幅から求める
+            float cardHeight = cardWidth + 4f + EditorGUIUtility.singleLineHeight * 3f;
             float rowPitch = cardHeight + GridSpacing;
             int rows = Mathf.Max(1, Mathf.FloorToInt(listHeight / rowPitch));
             _effectiveCardHeight = cardHeight;
@@ -479,10 +540,18 @@ namespace UnityEditorAssetBrowser.Views
         /// </summary>
         private void DrawItemGrid(float columnWidth)
         {
-            float itemSize = GUIStyleManager.ItemSize;
             float spacing = GridSpacing;
-            float availableWidth = columnWidth - 24f; // スクロールバーと余白分
-            int columns = Mathf.Max(1, Mathf.FloorToInt((availableWidth + spacing) / (itemSize + spacing)));
+            // 列数と実カード幅は表示数計算（UpdateItemsPerPage）と同じ値を使う。
+            // 描画側で別に計算すると表示数と列数がずれるため。
+            // サムネ・タイトル・選択ハイライト・D&D判定はすべて
+            // DrawItemCard に渡す実カード幅に追随する
+            int columns = _gridColumns;
+            float cardWidth = _effectiveCardWidth;
+            if (cardWidth <= 0f)
+            {
+                columns = ComputeGridColumns(
+                    columnWidth - 24f, GUIStyleManager.ItemSize, out cardWidth);
+            }
 
             for (int rowStart = 0; rowStart < _cachedPageItems.Count; rowStart += columns)
             {
@@ -491,7 +560,7 @@ namespace UnityEditorAssetBrowser.Views
                 for (int i = rowStart; i < rowEnd; i++)
                 {
                     var item = _cachedPageItems[i];
-                    if (_assetItemView.DrawItemCard(item, itemSize, ReferenceEquals(item, _selectedItem), _effectiveCardHeight))
+                    if (_assetItemView.DrawItemCard(item, cardWidth, ReferenceEquals(item, _selectedItem), _effectiveCardHeight))
                     {
                         _selectedItem = item;
                         _detailScrollPosition = Vector2.zero;
