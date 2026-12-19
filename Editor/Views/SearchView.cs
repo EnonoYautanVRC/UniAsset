@@ -32,6 +32,17 @@ namespace UnityEditorAssetBrowser.Views
         private Rect _advancedOverlayRect;
         private Vector2 _advancedOverlayScrollPosition;
 
+        // Layoutイベント時点で確定させたオーバーレイの描画条件。
+        // 開閉・内部スクロールの有無・カテゴリ行の有無はコントロール数を
+        // 変えるため、LayoutとRepaintで判定が食い違うとGUILayoutの
+        // 状態不整合エラーになる。ヘッダー下端やトグル矩形はRepaintで
+        // 実測更新されるので、それらに依存する矩形・スクロール要否も
+        // Layout時点の値で固定し、Repaintでは同じ条件で描く
+        private bool _overlayLayoutOpen;
+        private Rect _overlayLayoutRect;
+        private bool _overlayLayoutNeedsScroll;
+        private bool _overlayLayoutShowCategoryRows;
+
         /// <summary>詳細検索オーバーレイが開いているか</summary>
         public bool IsAdvancedSearchOverlayOpen
             => _searchViewModel.SearchCriteria.ShowAdvancedSearch;
@@ -233,33 +244,49 @@ namespace UnityEditorAssetBrowser.Views
         /// <param name="headerBottom">ヘッダー下端のY座標（オーバーレイの上端）</param>
         public void DrawAdvancedSearchOverlay(Vector2 windowSize, float headerBottom)
         {
-            if (!_searchViewModel.SearchCriteria.ShowAdvancedSearch)
+            const float padding = 10f;
+
+            // 描画条件はLayout時点で確定させ、Repaintでも同じ条件で描く。
+            // 開閉トグルやタブ切替は入力イベントで状態が変わるため、
+            // そのイベントでは前回Layoutの条件のまま描き、次回Layoutから
+            // 新しい条件に切り替える（コントロール数の食い違い防止）
+            if (Event.current.type == EventType.Layout)
+            {
+                _overlayLayoutOpen = _searchViewModel.SearchCriteria.ShowAdvancedSearch;
+                _overlayLayoutShowCategoryRows = _paginationViewModel.SelectedTab != 0;
+                if (_overlayLayoutOpen)
+                {
+                    // 項目数（アバタータブはカテゴリ・対応アバターなし）から高さを求める
+                    int rowCount = _overlayLayoutShowCategoryRows ? 6 : 4;
+                    // テキストフィールドの実高さが標準行高より大きい場合に備えて余裕を持たせる
+                    float lineHeight = EditorGUIUtility.singleLineHeight + 4f;
+                    float spacing = EditorGUIUtility.standardVerticalSpacing;
+                    float desiredHeight = rowCount * lineHeight
+                        + (rowCount - 1) * spacing
+                        + padding * 2f;
+
+                    float width = Mathf.Min(560f, Mathf.Max(280f, windowSize.x - 16f));
+                    // 詳細検索トグルの下あたりから出す（未実測時は右寄せ）
+                    float anchorX = _advancedToggleRect.width > 0f
+                        ? _advancedToggleRect.x
+                        : windowSize.x - width - 8f;
+                    float x = Mathf.Clamp(anchorX, 8f, Mathf.Max(8f, windowSize.x - width - 8f));
+                    float y = headerBottom > 0f ? headerBottom + 2f : 64f;
+                    float maxHeight = Mathf.Max(80f, windowSize.y - y - 8f);
+                    float height = Mathf.Min(desiredHeight, maxHeight);
+
+                    _overlayLayoutRect = new Rect(x, y, width, height);
+                    _overlayLayoutNeedsScroll = desiredHeight > height;
+                }
+            }
+
+            if (!_overlayLayoutOpen)
             {
                 _advancedOverlayRect = default;
                 return;
             }
 
-            // 項目数（アバタータブはカテゴリ・対応アバターなし）から高さを求める
-            int rowCount = _paginationViewModel.SelectedTab == 0 ? 4 : 6;
-            // テキストフィールドの実高さが標準行高より大きい場合に備えて余裕を持たせる
-            float lineHeight = EditorGUIUtility.singleLineHeight + 4f;
-            float spacing = EditorGUIUtility.standardVerticalSpacing;
-            const float padding = 10f;
-            float desiredHeight = rowCount * lineHeight
-                + (rowCount - 1) * spacing
-                + padding * 2f;
-
-            float width = Mathf.Min(560f, Mathf.Max(280f, windowSize.x - 16f));
-            // 詳細検索トグルの下あたりから出す（未実測時は右寄せ）
-            float anchorX = _advancedToggleRect.width > 0f
-                ? _advancedToggleRect.x
-                : windowSize.x - width - 8f;
-            float x = Mathf.Clamp(anchorX, 8f, Mathf.Max(8f, windowSize.x - width - 8f));
-            float y = headerBottom > 0f ? headerBottom + 2f : 64f;
-            float maxHeight = Mathf.Max(80f, windowSize.y - y - 8f);
-            float height = Mathf.Min(desiredHeight, maxHeight);
-
-            var rect = new Rect(x, y, width, height);
+            var rect = _overlayLayoutRect;
             _advancedOverlayRect = rect;
 
             // 背景と枠で下の一覧と区別する
@@ -270,14 +297,13 @@ namespace UnityEditorAssetBrowser.Views
                 rect.y + padding,
                 rect.width - padding * 2f,
                 rect.height - padding * 2f));
-            bool needsScroll = desiredHeight > height;
-            if (needsScroll)
+            if (_overlayLayoutNeedsScroll)
             {
                 _advancedOverlayScrollPosition =
                     EditorGUILayout.BeginScrollView(_advancedOverlayScrollPosition);
             }
-            DrawAdvancedSearchFields();
-            if (needsScroll)
+            DrawAdvancedSearchFields(_overlayLayoutShowCategoryRows);
+            if (_overlayLayoutNeedsScroll)
             {
                 EditorGUILayout.EndScrollView();
             }
@@ -296,7 +322,9 @@ namespace UnityEditorAssetBrowser.Views
         }
 
         /// <summary>詳細検索の各項目（従来の詳細検索パネルと同一）</summary>
-        private void DrawAdvancedSearchFields()
+        /// <param name="showCategoryRows">カテゴリ・対応アバター行を出すか
+        /// （Layout時点で確定させた判定を渡すこと）</param>
+        private void DrawAdvancedSearchFields(bool showCategoryRows)
         {
             float labelWidth = 100f; // Default width, maybe scale it?
             // Let's calculate max label width for alignment if we want to be fancy, but fixed width is probably fine for now if it's wide enough.
@@ -325,7 +353,7 @@ namespace UnityEditorAssetBrowser.Views
             EditorGUILayout.EndHorizontal();
 
             // カテゴリ検索（アバタータブ以外で表示）
-            if (_paginationViewModel.SelectedTab != 0)
+            if (showCategoryRows)
             {
                 EditorGUILayout.BeginHorizontal();
                 EditorGUILayout.LabelField("カテゴリ:", GUIStyleManager.Label, GUILayout.Width(labelWidth));
