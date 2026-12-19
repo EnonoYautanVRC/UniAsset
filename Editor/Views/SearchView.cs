@@ -25,6 +25,23 @@ namespace UnityEditorAssetBrowser.Views
         private readonly Dictionary<string, string> _inputValues = new Dictionary<string, string>();
         private readonly Dictionary<string, string> _committedValues = new Dictionary<string, string>();
 
+        // 詳細検索オーバーレイ用
+        // 開閉でヘッダー高さ（一覧の行数）が変わらないよう、詳細検索は
+        // レイアウトに参加させず一覧の上に重ねて描く
+        private Rect _advancedToggleRect;
+        private Rect _advancedOverlayRect;
+        private Vector2 _advancedOverlayScrollPosition;
+
+        /// <summary>詳細検索オーバーレイが開いているか</summary>
+        public bool IsAdvancedSearchOverlayOpen
+            => _searchViewModel.SearchCriteria.ShowAdvancedSearch;
+
+        /// <summary>
+        /// 詳細検索オーバーレイの矩形（前回描画分）。
+        /// オーバーレイ下の一覧へクリック等が透けるのを防ぐために使う
+        /// </summary>
+        public Rect AdvancedSearchOverlayRect => _advancedOverlayRect;
+
         public SearchView(
             SearchViewModel searchViewModel,
             AssetBrowserViewModel assetBrowserViewModel,
@@ -67,11 +84,17 @@ namespace UnityEditorAssetBrowser.Views
                 GUIStyleManager.Label,
                 GUILayout.Width(advancedSearchWidth)
             );
+            // オーバーレイの表示位置（トグルの下あたり）の基準として記録する
+            if (Event.current.type == EventType.Repaint)
+            {
+                _advancedToggleRect = GUILayoutUtility.GetLastRect();
+            }
             if (newShowAdvancedSearch != _searchViewModel.SearchCriteria.ShowAdvancedSearch)
             {
                 DebugLogger.Log($"Advanced search toggle: {newShowAdvancedSearch}");
                 _searchViewModel.SearchCriteria.ShowAdvancedSearch = newShowAdvancedSearch;
-                _paginationViewModel.ResetPage();
+                // 開閉だけではページを戻さない（絞り込み結果が減って
+                // 範囲外になった場合は MainView 側のクランプで収まる）
                 GUI.changed = true;
             }
 
@@ -196,84 +219,152 @@ namespace UnityEditorAssetBrowser.Views
             }
             EditorGUILayout.EndHorizontal();
 
-            // 詳細検索フィールド
-            if (_searchViewModel.SearchCriteria.ShowAdvancedSearch)
-            {
-                EditorGUI.indentLevel++;
-                EditorGUILayout.BeginVertical(GUIStyleManager.BoxStyle);
-
-                float labelWidth = 100f; // Default width, maybe scale it?
-                // Let's calculate max label width for alignment if we want to be fancy, but fixed width is probably fine for now if it's wide enough.
-                // "対応アバター:" is the longest label.
-                var maxLabel = "対応アバター:";
-                labelWidth = Mathf.Max(100f, GUIStyleManager.Label.CalcSize(new GUIContent(maxLabel)).x + 5);
-
-                // タイトル検索
-                EditorGUILayout.BeginHorizontal();
-                EditorGUILayout.LabelField("タイトル:", GUIStyleManager.Label, GUILayout.Width(labelWidth));
-                DrawSearchInput(
-                    _searchViewModel.SearchCriteria.TitleSearch,
-                    val => _searchViewModel.SearchCriteria.TitleSearch = val,
-                    "TitleSearch"
-                );
-                EditorGUILayout.EndHorizontal();
-
-                // 作者名検索
-                EditorGUILayout.BeginHorizontal();
-                EditorGUILayout.LabelField("作者名:", GUIStyleManager.Label, GUILayout.Width(labelWidth));
-                DrawSearchInput(
-                    _searchViewModel.SearchCriteria.AuthorSearch,
-                    val => _searchViewModel.SearchCriteria.AuthorSearch = val,
-                    "AuthorSearch"
-                );
-                EditorGUILayout.EndHorizontal();
-
-                // カテゴリ検索（アバタータブ以外で表示）
-                if (_paginationViewModel.SelectedTab != 0)
-                {
-                    EditorGUILayout.BeginHorizontal();
-                    EditorGUILayout.LabelField("カテゴリ:", GUIStyleManager.Label, GUILayout.Width(labelWidth));
-                    DrawSearchInput(
-                        _searchViewModel.SearchCriteria.CategorySearch,
-                        val => _searchViewModel.SearchCriteria.CategorySearch = val,
-                        "CategorySearch"
-                    );
-                    EditorGUILayout.EndHorizontal();
-
-                    EditorGUILayout.BeginHorizontal();
-                    EditorGUILayout.LabelField("対応アバター:", GUIStyleManager.Label, GUILayout.Width(labelWidth));
-                    DrawSearchInput(
-                        _searchViewModel.SearchCriteria.SupportedAvatarsSearch,
-                        val => _searchViewModel.SearchCriteria.SupportedAvatarsSearch = val,
-                        "SupportedAvatarsSearch"
-                    );
-                    EditorGUILayout.EndHorizontal();
-                }
-
-                // タグ検索
-                EditorGUILayout.BeginHorizontal();
-                EditorGUILayout.LabelField("タグ:", GUIStyleManager.Label, GUILayout.Width(labelWidth));
-                DrawSearchInput(
-                    _searchViewModel.SearchCriteria.TagsSearch,
-                    val => _searchViewModel.SearchCriteria.TagsSearch = val,
-                    "TagsSearch"
-                );
-                EditorGUILayout.EndHorizontal();
-
-                // メモ検索
-                EditorGUILayout.BeginHorizontal();
-                EditorGUILayout.LabelField("メモ:", GUIStyleManager.Label, GUILayout.Width(labelWidth));
-                DrawSearchInput(
-                    _searchViewModel.SearchCriteria.MemoSearch,
-                    val => _searchViewModel.SearchCriteria.MemoSearch = val,
-                    "MemoSearch"
-                );
-                EditorGUILayout.EndHorizontal();
-
-                EditorGUILayout.EndVertical();
-                EditorGUI.indentLevel--;
-            }
             EditorGUILayout.EndVertical();
+        }
+
+        /// <summary>
+        /// 詳細検索をオーバーレイとして描く（一覧の上に重ねる）。
+        /// レイアウトに参加しないため、開閉してもヘッダー高さ・一覧の
+        /// 行数・表示数・ページは変わらない。描画順は最後にすること。
+        /// 開きっぱなし運用を維持するため、外側クリックやEscでは閉じず、
+        /// 開閉は従来どおり詳細検索トグルで行う（状態復元もそのまま効く）
+        /// </summary>
+        /// <param name="windowSize">ウィンドウサイズ（端で切れないようクランプに使う）</param>
+        /// <param name="headerBottom">ヘッダー下端のY座標（オーバーレイの上端）</param>
+        public void DrawAdvancedSearchOverlay(Vector2 windowSize, float headerBottom)
+        {
+            if (!_searchViewModel.SearchCriteria.ShowAdvancedSearch)
+            {
+                _advancedOverlayRect = default;
+                return;
+            }
+
+            // 項目数（アバタータブはカテゴリ・対応アバターなし）から高さを求める
+            int rowCount = _paginationViewModel.SelectedTab == 0 ? 4 : 6;
+            // テキストフィールドの実高さが標準行高より大きい場合に備えて余裕を持たせる
+            float lineHeight = EditorGUIUtility.singleLineHeight + 4f;
+            float spacing = EditorGUIUtility.standardVerticalSpacing;
+            const float padding = 10f;
+            float desiredHeight = rowCount * lineHeight
+                + (rowCount - 1) * spacing
+                + padding * 2f;
+
+            float width = Mathf.Min(560f, Mathf.Max(280f, windowSize.x - 16f));
+            // 詳細検索トグルの下あたりから出す（未実測時は右寄せ）
+            float anchorX = _advancedToggleRect.width > 0f
+                ? _advancedToggleRect.x
+                : windowSize.x - width - 8f;
+            float x = Mathf.Clamp(anchorX, 8f, Mathf.Max(8f, windowSize.x - width - 8f));
+            float y = headerBottom > 0f ? headerBottom + 2f : 64f;
+            float maxHeight = Mathf.Max(80f, windowSize.y - y - 8f);
+            float height = Mathf.Min(desiredHeight, maxHeight);
+
+            var rect = new Rect(x, y, width, height);
+            _advancedOverlayRect = rect;
+
+            // 背景と枠で下の一覧と区別する
+            GUI.Box(rect, GUIContent.none, GUIStyleManager.BoxStyle);
+
+            GUILayout.BeginArea(new Rect(
+                rect.x + padding,
+                rect.y + padding,
+                rect.width - padding * 2f,
+                rect.height - padding * 2f));
+            bool needsScroll = desiredHeight > height;
+            if (needsScroll)
+            {
+                _advancedOverlayScrollPosition =
+                    EditorGUILayout.BeginScrollView(_advancedOverlayScrollPosition);
+            }
+            DrawAdvancedSearchFields();
+            if (needsScroll)
+            {
+                EditorGUILayout.EndScrollView();
+            }
+            GUILayout.EndArea();
+
+            // オーバーレイ内の余白へのクリック・ホイールが下へ透けないよう消費する
+            // （項目側で使われたイベントはここでは既にUsedになっている）
+            var currentEvent = Event.current;
+            if ((currentEvent.type == EventType.MouseDown
+                    || currentEvent.type == EventType.MouseUp
+                    || currentEvent.type == EventType.ScrollWheel)
+                && rect.Contains(currentEvent.mousePosition))
+            {
+                currentEvent.Use();
+            }
+        }
+
+        /// <summary>詳細検索の各項目（従来の詳細検索パネルと同一）</summary>
+        private void DrawAdvancedSearchFields()
+        {
+            float labelWidth = 100f; // Default width, maybe scale it?
+            // Let's calculate max label width for alignment if we want to be fancy, but fixed width is probably fine for now if it's wide enough.
+            // "対応アバター:" is the longest label.
+            var maxLabel = "対応アバター:";
+            labelWidth = Mathf.Max(100f, GUIStyleManager.Label.CalcSize(new GUIContent(maxLabel)).x + 5);
+
+            // タイトル検索
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField("タイトル:", GUIStyleManager.Label, GUILayout.Width(labelWidth));
+            DrawSearchInput(
+                _searchViewModel.SearchCriteria.TitleSearch,
+                val => _searchViewModel.SearchCriteria.TitleSearch = val,
+                "TitleSearch"
+            );
+            EditorGUILayout.EndHorizontal();
+
+            // 作者名検索
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField("作者名:", GUIStyleManager.Label, GUILayout.Width(labelWidth));
+            DrawSearchInput(
+                _searchViewModel.SearchCriteria.AuthorSearch,
+                val => _searchViewModel.SearchCriteria.AuthorSearch = val,
+                "AuthorSearch"
+            );
+            EditorGUILayout.EndHorizontal();
+
+            // カテゴリ検索（アバタータブ以外で表示）
+            if (_paginationViewModel.SelectedTab != 0)
+            {
+                EditorGUILayout.BeginHorizontal();
+                EditorGUILayout.LabelField("カテゴリ:", GUIStyleManager.Label, GUILayout.Width(labelWidth));
+                DrawSearchInput(
+                    _searchViewModel.SearchCriteria.CategorySearch,
+                    val => _searchViewModel.SearchCriteria.CategorySearch = val,
+                    "CategorySearch"
+                );
+                EditorGUILayout.EndHorizontal();
+
+                EditorGUILayout.BeginHorizontal();
+                EditorGUILayout.LabelField("対応アバター:", GUIStyleManager.Label, GUILayout.Width(labelWidth));
+                DrawSearchInput(
+                    _searchViewModel.SearchCriteria.SupportedAvatarsSearch,
+                    val => _searchViewModel.SearchCriteria.SupportedAvatarsSearch = val,
+                    "SupportedAvatarsSearch"
+                );
+                EditorGUILayout.EndHorizontal();
+            }
+
+            // タグ検索
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField("タグ:", GUIStyleManager.Label, GUILayout.Width(labelWidth));
+            DrawSearchInput(
+                _searchViewModel.SearchCriteria.TagsSearch,
+                val => _searchViewModel.SearchCriteria.TagsSearch = val,
+                "TagsSearch"
+            );
+            EditorGUILayout.EndHorizontal();
+
+            // メモ検索
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.LabelField("メモ:", GUIStyleManager.Label, GUILayout.Width(labelWidth));
+            DrawSearchInput(
+                _searchViewModel.SearchCriteria.MemoSearch,
+                val => _searchViewModel.SearchCriteria.MemoSearch = val,
+                "MemoSearch"
+            );
+            EditorGUILayout.EndHorizontal();
         }
 
         public List<IDatabaseItem> GetSearchResult()
