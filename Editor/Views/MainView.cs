@@ -86,6 +86,13 @@ namespace UnityEditorAssetBrowser.Views
         private const int MaxItemsPerPage = 120;
         private const float GridSpacing = 8f;
         private float _headerBottom;
+        // 一覧スクロールビューの実測高さ（2カラム時）。見積もりとの差で
+        // 行数が1行分ずれるのを防ぐため、描画できた実寸を次フレームから使う
+        private float _measuredListHeight;
+        // 行を詰めて収める場合のカード高さ（通常は標準のカード高さ）
+        private float _effectiveCardHeight;
+        // 1行増やすために許容するカード高さの詰め幅の上限
+        private const float MaxCardSqueeze = 32f;
 
         /// <summary>
         /// コンストラクタ
@@ -254,7 +261,9 @@ namespace UnityEditorAssetBrowser.Views
                 ? viewWidth - rightWidth - SplitterWidth - 12f
                 : viewWidth - 12f;
             float listHeight = twoColumn
-                ? EstimateListHeight(windowSize.y)
+                ? (_measuredListHeight > 0f
+                    ? _measuredListHeight
+                    : EstimateListHeight(windowSize.y))
                 : Mathf.Max(200f, windowSize.y * 0.45f);
 
             // ウィンドウに収まる件数へ表示数を合わせる（一覧画面のみ。
@@ -367,8 +376,10 @@ namespace UnityEditorAssetBrowser.Views
         private float EstimateListHeight(float windowHeight)
         {
             float header = _headerBottom > 0f ? _headerBottom : 96f;
-            const float paginationHeight = 30f;
-            float height = windowHeight - header - paginationHeight - 8f;
+            // ページネーションボタン1段分（実寸に近い値。余分に引くと
+            // 境界付近で1行分を失うため、見積もりは控えめにする）
+            const float paginationHeight = 24f;
+            float height = windowHeight - header - paginationHeight - 4f;
             // リスト表示中の「戻る」ボタン分
             if (_paginationViewModel.SelectedTab == 4 && _assetBrowserViewModel.CurrentList != null)
             {
@@ -390,8 +401,24 @@ namespace UnityEditorAssetBrowser.Views
                 Mathf.FloorToInt((availableWidth + GridSpacing) / (itemSize + GridSpacing)));
             // カード高さは DrawItemCard の計算と同じ（サムネ + タイトル2行 + 作者1行 + 余白）
             float cardHeight = itemSize + 4f + EditorGUIUtility.singleLineHeight * 3f;
-            int rows = Mathf.Max(1,
-                Mathf.FloorToInt(listHeight / (cardHeight + GridSpacing)));
+            float rowPitch = cardHeight + GridSpacing;
+            int rows = Mathf.Max(1, Mathf.FloorToInt(listHeight / rowPitch));
+            _effectiveCardHeight = cardHeight;
+
+            // あと少しで次の行が入る場合は、カード高さを少し詰めて
+            // 1行増やす。切り捨てだけだと「数px足りない」だけで
+            // カード1行分の空白が残ってしまうため。
+            // 詰め幅が上限を超える場合は無理に増やさない
+            // （サムネが潰れて見えるより空白の方がましなため）
+            int candidateRows = rows + 1;
+            float squeezedCardHeight = listHeight / candidateRows - GridSpacing;
+            if (squeezedCardHeight >= cardHeight - MaxCardSqueeze
+                && squeezedCardHeight > EditorGUIUtility.singleLineHeight * 4f)
+            {
+                rows = candidateRows;
+                _effectiveCardHeight = squeezedCardHeight;
+            }
+
             int itemsPerPage = Mathf.Clamp(columns * rows, MinItemsPerPage, MaxItemsPerPage);
 
             int current = _paginationViewModel.ItemsPerPage;
@@ -413,6 +440,18 @@ namespace UnityEditorAssetBrowser.Views
                 ? new[] { GUILayout.Width(columnWidth), GUILayout.ExpandHeight(true) }
                 : new[] { GUILayout.Width(columnWidth), GUILayout.Height(fixedHeight) };
             _scrollPosition = EditorGUILayout.BeginScrollView(_scrollPosition, options);
+
+            // 一覧ビューポートの実寸を記録し、次フレームの行数計算に使う
+            // （見積もりとの差で境界付近の1行を失わないため）
+            if (expandHeight && Event.current.type == EventType.Repaint)
+            {
+                float measured = GUILayoutUtility.GetLastRect().height;
+                if (measured > 0f && Mathf.Abs(measured - _measuredListHeight) > 1f)
+                {
+                    _measuredListHeight = measured;
+                    if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
+                }
+            }
 
             if (_paginationViewModel.SelectedTab == 4 && _assetBrowserViewModel.CurrentList != null)
             {
@@ -452,7 +491,7 @@ namespace UnityEditorAssetBrowser.Views
                 for (int i = rowStart; i < rowEnd; i++)
                 {
                     var item = _cachedPageItems[i];
-                    if (_assetItemView.DrawItemCard(item, itemSize, ReferenceEquals(item, _selectedItem)))
+                    if (_assetItemView.DrawItemCard(item, itemSize, ReferenceEquals(item, _selectedItem), _effectiveCardHeight))
                     {
                         _selectedItem = item;
                         _detailScrollPosition = Vector2.zero;

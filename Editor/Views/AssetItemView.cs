@@ -117,13 +117,17 @@ namespace UnityEditorAssetBrowser.Views
         /// <param name="item">表示するアイテム</param>
         /// <param name="cardWidth">カード幅（1アイテムあたりのサイズ）</param>
         /// <param name="selected">選択中かどうか</param>
+        /// <param name="cardHeightOverride">カード高さの指定（0以下なら標準計算。
+        /// 行数を増やすために少し詰める場合に使う）</param>
         /// <returns>クリックされたら true</returns>
-        public bool DrawItemCard(IDatabaseItem item, float cardWidth, bool selected)
+        public bool DrawItemCard(IDatabaseItem item, float cardWidth, bool selected, float cardHeightOverride = 0f)
         {
             float padding = 6f;
             float titleHeight = EditorGUIUtility.singleLineHeight * 2f;
             float authorHeight = EditorGUIUtility.singleLineHeight;
-            float cardHeight = padding + (cardWidth - padding * 2f) + 4f + titleHeight + authorHeight + padding;
+            float cardHeight = cardHeightOverride > 0f
+                ? cardHeightOverride
+                : padding + (cardWidth - padding * 2f) + 4f + titleHeight + authorHeight + padding;
 
             Rect cardRect = GUILayoutUtility.GetRect(cardWidth, cardHeight, GUILayout.Width(cardWidth), GUILayout.Height(cardHeight));
 
@@ -136,11 +140,15 @@ namespace UnityEditorAssetBrowser.Views
                 GUI.Box(cardRect, GUIContent.none, GUIStyleManager.BoxStyle);
             }
 
+            // サムネ高さはカード高さから逆算（詰めた場合は少し低くなる。
+            // ScaleToFit なので縦横比は保たれる）
+            float thumbHeight = Mathf.Max(0f,
+                cardHeight - padding * 2f - 4f - titleHeight - authorHeight);
             Rect thumbRect = new Rect(
                 cardRect.x + padding,
                 cardRect.y + padding,
                 cardWidth - padding * 2f,
-                cardWidth - padding * 2f);
+                thumbHeight);
             Texture2D? texture = GetItemTexture(item);
             if (texture != null && Event.current.type == EventType.Repaint)
             {
