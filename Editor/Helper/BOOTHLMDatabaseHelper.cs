@@ -113,12 +113,28 @@ namespace UnityEditorAssetBrowser.Helper
                 {
                     DebugLogger.Log("SQLite DB connected.");
 
-                    // リスト情報の取得
-                    var normalLists = connection.Query<ListResult>("SELECT id, title, description FROM lists");
-                    lists.AddRange(normalLists.Select(l => new BOOTHLMList { Id = l.id, Title = l.title ?? "", Description = l.description ?? "", Type = BOOTHLMListType.Normal }));
+                    // リスト情報の取得。テーブル構成はBOOTHLMのバージョンで
+                    // 変わり得るため、片方の取得に失敗しても全体を
+                    // 読み込み失敗にせず、取れた分だけ使う
+                    try
+                    {
+                        var normalLists = connection.Query<ListResult>("SELECT id, title, description FROM lists");
+                        lists.AddRange(normalLists.Select(l => new BOOTHLMList { Id = l.id, Title = l.title ?? "", Description = l.description ?? "", Type = BOOTHLMListType.Normal }));
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogWarning($"[UniAsset] Failed to load BOOTHLM lists: {ex.Message}");
+                    }
 
-                    var smartLists = connection.Query<ListResult>("SELECT id, title, description FROM smart_lists");
-                    lists.AddRange(smartLists.Select(l => new BOOTHLMList { Id = l.id, Title = l.title ?? "", Description = l.description ?? "", Type = BOOTHLMListType.Smart }));
+                    try
+                    {
+                        var smartLists = connection.Query<ListResult>("SELECT id, title, description FROM smart_lists");
+                        lists.AddRange(smartLists.Select(l => new BOOTHLMList { Id = l.id, Title = l.title ?? "", Description = l.description ?? "", Type = BOOTHLMListType.Smart }));
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogWarning($"[UniAsset] Failed to load BOOTHLM smart lists: {ex.Message}");
+                    }
 
                     // アイテム情報の取得クエリ
                     string query = @"
@@ -140,26 +156,43 @@ namespace UnityEditorAssetBrowser.Helper
 
                     var results = connection.Query<BoothItemResult>(query);
 
-                    // タグを一括取得してDictionaryに変換
-                    var allTags = connection.Query<TagResult>("SELECT booth_item_id, tag FROM booth_item_tag_relations");
-                    var tagsLookup = allTags
-                        .Where(t => !string.IsNullOrEmpty(t.tag))
-                        .GroupBy(t => t.booth_item_id)
-                        .ToDictionary(g => g.Key, g => g.Select(t => t.tag!).ToList());
+                    // タグを一括取得してDictionaryに変換（失敗しても
+                    // アイテム自体の読み込みは続ける）
+                    var tagsLookup = new Dictionary<int, List<string>>();
+                    try
+                    {
+                        var allTags = connection.Query<TagResult>("SELECT booth_item_id, tag FROM booth_item_tag_relations");
+                        tagsLookup = allTags
+                            .Where(t => !string.IsNullOrEmpty(t.tag))
+                            .GroupBy(t => t.booth_item_id)
+                            .ToDictionary(g => g.Key, g => g.Select(t => t.tag!).ToList());
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogWarning($"[UniAsset] Failed to load BOOTHLM tags: {ex.Message}");
+                    }
 
                     foreach (var result in results)
                     {
                         items.Add(MapResultToItem(result, tagsLookup));
                     }
 
-                    // user_item_infoテーブルのデータも取得
-                    var userItemResults = connection.Query<UserItemResult>(@"
-                        SELECT u.*, c.name as category_name
-                        FROM user_item_info u
-                        LEFT JOIN sub_categories c ON u.sub_category = c.id");
-                    foreach (var userItem in userItemResults)
+                    // user_item_infoテーブルのデータも取得（失敗しても
+                    // 通常アイテムの読み込み結果は活かす）
+                    try
                     {
-                        items.Add(MapUserItemResultToItem(userItem));
+                        var userItemResults = connection.Query<UserItemResult>(@"
+                            SELECT u.*, c.name as category_name
+                            FROM user_item_info u
+                            LEFT JOIN sub_categories c ON u.sub_category = c.id");
+                        foreach (var userItem in userItemResults)
+                        {
+                            items.Add(MapUserItemResultToItem(userItem));
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Debug.LogWarning($"[UniAsset] Failed to load BOOTHLM user items: {ex.Message}");
                     }
                 }
 
@@ -168,11 +201,13 @@ namespace UnityEditorAssetBrowser.Helper
             }
             catch (Exception ex)
             {
+                // 読み込み失敗はリストタブが出ない等の目に見える不具合に
+                // 直結するため、デバッグモードでなくても理由が分かるよう
+                // 常に警告を出す（読み込み1回につき1件だけ）
+                Debug.LogWarning(
+                    $"[UniAsset] Failed to load BOOTHLM database from {dbPath}: {ex.Message}" +
+                    (ex.InnerException != null ? $" (inner: {ex.InnerException.Message})" : ""));
                 DebugLogger.LogError($"Failed to load BOOTHLM database: {ex.Message}\n{ex.StackTrace}");
-                if (ex.InnerException != null)
-                {
-                    DebugLogger.LogError($"Inner Exception: {ex.InnerException.Message}\n{ex.InnerException.StackTrace}");
-                }
                 return null;
             }
         }
