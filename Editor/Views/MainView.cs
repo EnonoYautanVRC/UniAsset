@@ -89,6 +89,22 @@ namespace UnityEditorAssetBrowser.Views
         // 一覧スクロールビューの実測高さ（2カラム時）。見積もりとの差で
         // 行数が1行分ずれるのを防ぐため、描画できた実寸を次フレームから使う
         private float _measuredListHeight;
+        // リスト選択画面のスクロールビュー実測高さ（同上）
+        private float _measuredListSelectionHeight;
+        // リスト内表示の「戻る」ボタン＋余白の実測高さ（初期値は見積もり）。
+        // 一覧スクロールビューの中にあるため、グリッドに使える高さから引く
+        private float _measuredBackButtonHeight = 34f;
+        // リスト選択画面の1行の高さ（標準100px、余り配分・詰めで前後する）
+        private const float ListRowHeight = 100f;
+        private float _effectiveListRowHeight = ListRowHeight;
+        // 表示数自動調整の適用先（画面が切り替わった直後は、復元した
+        // ページ番号をそのまま使う。旧画面の表示数で先頭位置を換算すると
+        // 復元ページがずれてしまうため、位置保持は同一画面内の変化だけに限る）
+        private int _dynamicPageContextKind = -1; // 0: アイテムグリッド / 1: リスト選択
+        private int _dynamicPageContextTab = -1;
+        private int _dynamicPageContextListId = -1;
+        private int _dynamicPageContextListType = -1;
+        private int _appliedItemsPerPage;
         // 行を詰めて収める場合のカード高さ（通常は標準のカード高さ）
         private float _effectiveCardHeight;
         // 1行増やすために許容するカード高さの詰め幅の上限
@@ -255,11 +271,23 @@ namespace UnityEditorAssetBrowser.Views
         {
             if (isListSelection)
             {
+                var filteredLists = GetFilteredLists();
+                float selectionHeight = _measuredListSelectionHeight > 0f
+                    ? _measuredListSelectionHeight
+                    : EstimateListHeight(windowSize.y);
+                UpdateListSelectionItemsPerPage(selectionHeight);
+                _paginationViewModel.ClampPageToItemCount(filteredLists.Count);
+
                 _scrollPosition = EditorGUILayout.BeginScrollView(
                     _scrollPosition,
                     GUILayout.ExpandHeight(true));
-                DrawListSelectionView();
+                MeasureScrollViewHeight(ref _measuredListSelectionHeight);
+                DrawListSelectionView(filteredLists);
                 EditorGUILayout.EndScrollView();
+                if (filteredLists.Count > 0)
+                {
+                    _paginationView.DrawPaginationButtons(filteredLists.Count);
+                }
                 return;
             }
 
@@ -275,9 +303,16 @@ namespace UnityEditorAssetBrowser.Views
                     : EstimateListHeight(windowSize.y))
                 : Mathf.Max(200f, windowSize.y * 0.45f);
 
-            // ウィンドウに収まる件数へ表示数を合わせる（一覧画面のみ。
-            // リスト選択画面は上で return 済みなので影響しない）
-            UpdateItemsPerPage(leftWidth, listHeight);
+            // ウィンドウに収まる件数へ表示数を合わせる。
+            // BOOTHLMリスト内表示では「戻る」ボタンが一覧スクロールビューの
+            // 中にあるため、その分をグリッドの高さから差し引く
+            bool inBoothList = _paginationViewModel.SelectedTab == 4
+                && _assetBrowserViewModel.CurrentList != null;
+            float gridHeight = inBoothList
+                ? Mathf.Max(120f, listHeight - _measuredBackButtonHeight)
+                : listHeight;
+            UpdateItemsPerPage(leftWidth, gridHeight);
+            _paginationViewModel.ClampPageToItemCount(totalItems.Count);
 
             PreparePageItems(totalItems);
             EnsureSelection();
@@ -389,11 +424,7 @@ namespace UnityEditorAssetBrowser.Views
             // 境界付近で1行分を失うため、見積もりは控えめにする）
             const float paginationHeight = 24f;
             float height = windowHeight - header - paginationHeight - 4f;
-            // リスト表示中の「戻る」ボタン分
-            if (_paginationViewModel.SelectedTab == 4 && _assetBrowserViewModel.CurrentList != null)
-            {
-                height -= 34f;
-            }
+            // 「戻る」ボタン分は呼び出し側で差し引く（実測値を使うため）
             return Mathf.Max(120f, height);
         }
 
@@ -462,34 +493,124 @@ namespace UnityEditorAssetBrowser.Views
             // カード高さは DrawItemCard の計算と同じ（サムネ + タイトル2行 + 作者1行 + 余白）。
             // サムネ高さはカード幅に連動するため、設定値ではなく実カード幅から求める
             float cardHeight = cardWidth + 4f + EditorGUIUtility.singleLineHeight * 3f;
-            float rowPitch = cardHeight + GridSpacing;
-            int rows = Mathf.Max(1, Mathf.FloorToInt(listHeight / rowPitch));
-            _effectiveCardHeight = cardHeight;
-
-            // あと少しで次の行が入る場合は、カード高さを少し詰めて
-            // 1行増やす。切り捨てだけだと「数px足りない」だけで
-            // カード1行分の空白が残ってしまうため。
-            // 詰め幅が上限を超える場合は無理に増やさない
-            // （サムネが潰れて見えるより空白の方がましなため）
-            int candidateRows = rows + 1;
-            float squeezedCardHeight = listHeight / candidateRows - GridSpacing;
-            if (squeezedCardHeight >= cardHeight - MaxCardSqueeze
-                && squeezedCardHeight > EditorGUIUtility.singleLineHeight * 4f)
-            {
-                rows = candidateRows;
-                _effectiveCardHeight = squeezedCardHeight;
-            }
+            int rows = ComputeFittedRows(
+                listHeight, cardHeight, GridSpacing, MaxCardSqueeze,
+                EditorGUIUtility.singleLineHeight * 4f, out float fittedCardHeight);
+            _effectiveCardHeight = fittedCardHeight;
 
             int itemsPerPage = Mathf.Clamp(columns * rows, MinItemsPerPage, MaxItemsPerPage);
+            ApplyItemsPerPage(itemsPerPage, contextKind: 0);
+        }
 
-            int current = _paginationViewModel.ItemsPerPage;
-            if (itemsPerPage == current) return;
+        /// <summary>
+        /// 高さ方向の行数と実高さを決める（アイテムグリッドと
+        /// BOOTHLMリスト選択画面で共通）。
+        /// 余りは行の高さへ均等に配分して空白を残さず、あと少しで
+        /// 1行増やせる場合は少し詰めて増やす。どちらも標準高さからの
+        /// ずれが小さい方を選ぶ。ずれが上限を超える場合は無理に
+        /// 合わせず、上限で止めて空白を残す
+        /// （サムネや行が潰れて見えるより空白の方がましなため）
+        /// </summary>
+        private static int ComputeFittedRows(
+            float availableHeight, float standardHeight, float spacing,
+            float maxDeviation, float minHeight, out float effectiveHeight)
+        {
+            if (availableHeight <= standardHeight)
+            {
+                effectiveHeight = Mathf.Max(1f, availableHeight);
+                return 1;
+            }
 
-            // 今表示中の先頭アイテムが含まれるページへ寄せて位置を保つ
-            int firstIndex = _paginationViewModel.CurrentPage * current;
+            int rows = Mathf.Max(1,
+                Mathf.FloorToInt((availableHeight + spacing) / (standardHeight + spacing)));
+            // 現在の行数のまま余りを配分した場合の高さ（標準以上になる）
+            float widenedHeight = (availableHeight - spacing * (rows - 1)) / rows;
+            // 1行増やして余りを配分した場合の高さ（標準未満になる）
+            float squeezedHeight = (availableHeight - spacing * rows) / (rows + 1);
+            bool widenedOk = widenedHeight - standardHeight <= maxDeviation;
+            bool squeezedOk = standardHeight - squeezedHeight <= maxDeviation
+                && squeezedHeight > minHeight;
+
+            if (squeezedOk && (!widenedOk
+                || standardHeight - squeezedHeight <= widenedHeight - standardHeight))
+            {
+                effectiveHeight = squeezedHeight;
+                return rows + 1;
+            }
+
+            effectiveHeight = widenedOk ? widenedHeight : standardHeight + maxDeviation;
+            return rows;
+        }
+
+        /// <summary>
+        /// BOOTHLMリスト選択画面（1行100pxの行リスト）の表示数を、
+        /// ウィンドウに収まる行数に合わせる。カードグリッドではないため
+        /// 列はなく、行の高さの配分・詰めで空白を消す
+        /// </summary>
+        private void UpdateListSelectionItemsPerPage(float listHeight)
+        {
+            // ボタンスタイルの上下マージンも行ピッチに含める
+            // （含めないと行数分だけはみ出してスクロールが出るため）
+            float rowSpacing = GridSpacing + GUIStyleManager.Button.margin.vertical;
+            int rows = ComputeFittedRows(
+                listHeight, ListRowHeight, rowSpacing, MaxCardSqueeze,
+                ListRowHeight - MaxCardSqueeze - 1f, out float rowHeight);
+            _effectiveListRowHeight = rowHeight;
+
+            int itemsPerPage = Mathf.Clamp(rows, MinItemsPerPage, MaxItemsPerPage);
+            ApplyItemsPerPage(itemsPerPage, contextKind: 1);
+        }
+
+        /// <summary>
+        /// 計算した表示数を反映する。同一画面内での変化（リサイズ等）では
+        /// 今表示中の先頭アイテムが含まれるページへ寄せて位置を保つ。
+        /// 画面が切り替わった直後はページ番号をそのまま使う
+        /// （状態復元したページを旧画面の表示数で換算しないため）
+        /// </summary>
+        private void ApplyItemsPerPage(int itemsPerPage, int contextKind)
+        {
+            int tab = _paginationViewModel.SelectedTab;
+            var list = contextKind == 0 ? _assetBrowserViewModel.CurrentList : null;
+            int listId = list?.Id ?? -1;
+            int listType = list != null ? (int)list.Type : -1;
+            bool sameContext = contextKind == _dynamicPageContextKind
+                && tab == _dynamicPageContextTab
+                && listId == _dynamicPageContextListId
+                && listType == _dynamicPageContextListType;
+
+            if (!sameContext)
+            {
+                _dynamicPageContextKind = contextKind;
+                _dynamicPageContextTab = tab;
+                _dynamicPageContextListId = listId;
+                _dynamicPageContextListType = listType;
+                _paginationViewModel.ItemsPerPage = itemsPerPage;
+                _appliedItemsPerPage = itemsPerPage;
+                return;
+            }
+
+            if (itemsPerPage == _appliedItemsPerPage) return;
+
+            int firstIndex = _paginationViewModel.CurrentPage * _appliedItemsPerPage;
             _paginationViewModel.ItemsPerPage = itemsPerPage;
+            _appliedItemsPerPage = itemsPerPage;
             _paginationViewModel.RestorePage(firstIndex / itemsPerPage);
             _scrollPosition = Vector2.zero;
+        }
+
+        /// <summary>
+        /// スクロールビューの実寸を記録し、次フレームの行数計算に使う
+        /// （見積もりとの差で境界付近の1行を失わないため）
+        /// </summary>
+        private void MeasureScrollViewHeight(ref float measuredHeight)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            float measured = GUILayoutUtility.GetLastRect().height;
+            if (measured > 0f && Mathf.Abs(measured - measuredHeight) > 1f)
+            {
+                measuredHeight = measured;
+                if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
+            }
         }
 
         /// <summary>
@@ -502,21 +623,26 @@ namespace UnityEditorAssetBrowser.Views
                 : new[] { GUILayout.Width(columnWidth), GUILayout.Height(fixedHeight) };
             _scrollPosition = EditorGUILayout.BeginScrollView(_scrollPosition, options);
 
-            // 一覧ビューポートの実寸を記録し、次フレームの行数計算に使う
-            // （見積もりとの差で境界付近の1行を失わないため）
-            if (expandHeight && Event.current.type == EventType.Repaint)
+            if (expandHeight)
             {
-                float measured = GUILayoutUtility.GetLastRect().height;
-                if (measured > 0f && Mathf.Abs(measured - _measuredListHeight) > 1f)
-                {
-                    _measuredListHeight = measured;
-                    if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
-                }
+                MeasureScrollViewHeight(ref _measuredListHeight);
             }
 
             if (_paginationViewModel.SelectedTab == 4 && _assetBrowserViewModel.CurrentList != null)
             {
-                if (GUILayout.Button("← " + LocalizationService.Instance.GetString("list_back"), GUIStyleManager.Button, GUILayout.Width(150)))
+                bool backClicked = GUILayout.Button("← " + LocalizationService.Instance.GetString("list_back"), GUIStyleManager.Button, GUILayout.Width(150));
+                // 「戻る」ボタン＋下の余白の実寸を記録し、グリッド高さから引く
+                if (Event.current.type == EventType.Repaint)
+                {
+                    float measured = GUILayoutUtility.GetLastRect().height
+                        + GUIStyleManager.Button.margin.vertical + 5f;
+                    if (measured > 5f && Mathf.Abs(measured - _measuredBackButtonHeight) > 1f)
+                    {
+                        _measuredBackButtonHeight = measured;
+                        if (EditorWindow.focusedWindow != null) EditorWindow.focusedWindow.Repaint();
+                    }
+                }
+                if (backClicked)
                 {
                     _assetBrowserViewModel.CurrentList = null;
                     _paginationViewModel.ResetPage();
@@ -572,7 +698,12 @@ namespace UnityEditorAssetBrowser.Views
                 }
                 GUILayout.FlexibleSpace();
                 EditorGUILayout.EndHorizontal();
-                EditorGUILayout.Space(spacing);
+                // 行間は行の間だけ（末尾に入れると行数計算とずれて
+                // 最下行の下に余分なスクロール余白が出るため）
+                if (rowEnd < _cachedPageItems.Count)
+                {
+                    EditorGUILayout.Space(spacing);
+                }
             }
         }
 
@@ -614,31 +745,40 @@ namespace UnityEditorAssetBrowser.Views
             _detailScrollPosition = Vector2.zero;
         }
 
-        private void DrawListSelectionView()
+        private List<BOOTHLMList> GetFilteredLists()
         {
             var lists = DatabaseService.GetBOOTHLMLists();
             string filterText = _searchViewModel.SearchCriteria.SearchQuery;
-            
-            var filteredLists = string.IsNullOrEmpty(filterText) 
-                ? lists 
+            return string.IsNullOrEmpty(filterText)
+                ? lists
                 : lists.Where(l => l.Title.Contains(filterText, System.StringComparison.OrdinalIgnoreCase)).ToList();
+        }
 
+        private void DrawListSelectionView(List<BOOTHLMList> filteredLists)
+        {
             if (filteredLists.Count == 0)
             {
                 EditorGUILayout.HelpBox("No lists found.", MessageType.Info);
                 return;
             }
 
-            foreach (var list in filteredLists)
+            // ウィンドウに収まる行数だけを1ページとして表示する
+            int startIndex = _paginationViewModel.CurrentPage * _paginationViewModel.ItemsPerPage;
+            int endIndex = Mathf.Min(startIndex + _paginationViewModel.ItemsPerPage, filteredLists.Count);
+            for (int i = startIndex; i < endIndex; i++)
             {
-                DrawListSelectionButton(list);
+                if (i > startIndex)
+                {
+                    EditorGUILayout.Space(GridSpacing);
+                }
+                DrawListSelectionButton(filteredLists[i]);
             }
         }
 
         private void DrawListSelectionButton(BOOTHLMList list)
         {
-            // ボタンの矩形領域を確保（高さ100px）
-            Rect rect = GUILayoutUtility.GetRect(0, 100, GUIStyleManager.Button, GUILayout.ExpandWidth(true));
+            // ボタンの矩形領域を確保（標準100px、余り配分・詰めで前後する）
+            Rect rect = GUILayoutUtility.GetRect(0, _effectiveListRowHeight, GUIStyleManager.Button, GUILayout.ExpandWidth(true));
             
             // クリック判定
             if (GUI.Button(rect, "", GUIStyleManager.Button))
@@ -652,7 +792,8 @@ namespace UnityEditorAssetBrowser.Views
             }
 
             // コンテンツの描画位置
-            float iconSize = 80;
+            // 行を詰めた場合はサムネも行高に合わせて小さくする
+            float iconSize = Mathf.Min(80f, Mathf.Max(32f, rect.height - 20f));
             float padding = 10;
             float startX = rect.x + padding;
             float centerY = rect.y + (rect.height - iconSize) / 2;
@@ -705,16 +846,16 @@ namespace UnityEditorAssetBrowser.Views
             string displayName = list.Title;
             if (list.Type == BOOTHLMListType.Smart) displayName += " [Smart]";
             
-            Rect titleRect = new Rect(textStartX, rect.y + 10, rect.width - textStartX - padding, 30);
+            Rect titleRect = new Rect(textStartX, rect.y + 10, rect.xMax - textStartX - padding, 30);
             GUI.Label(titleRect, displayName, GUIStyleManager.BoldLabel);
             
             // リストの右端にアイテム数を表示
             string countText = $"{totalCount} items";
             Vector2 countSize = GUIStyleManager.Label.CalcSize(new GUIContent(countText));
-            Rect countRect = new Rect(rect.width - countSize.x - padding - 5, rect.y + (rect.height - countSize.y) / 2, countSize.x, countSize.y);
+            Rect countRect = new Rect(rect.xMax - countSize.x - padding - 5, rect.y + (rect.height - countSize.y) / 2, countSize.x, countSize.y);
             GUI.Label(countRect, countText, GUIStyleManager.Label);
             
-            Rect infoRect = new Rect(textStartX, rect.y + 40, rect.width - textStartX - padding - countSize.x - 20, 20);
+            Rect infoRect = new Rect(textStartX, rect.y + 40, countRect.x - textStartX - 20, 20);
             GUI.Label(infoRect, list.Description, GUIStyleManager.Label);
             
             // マウスオーバー時のハイライト等はGUI.Buttonがやってくれる
