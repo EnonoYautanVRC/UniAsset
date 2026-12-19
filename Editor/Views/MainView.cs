@@ -65,6 +65,14 @@ namespace UnityEditorAssetBrowser.Views
         private int _cachedDatabaseGeneration = -1;
         private int _cachedCategoryGeneration = -1;
         private BOOTHLMList? _cachedList;
+        // Layoutイベント時点で確定させた検索結果件数。
+        // 件数ラベルは null かどうかで描画有無が変わるため、Layoutと
+        // Repaintで判定が食い違うとGUILayoutの状態不整合エラーになる。
+        // アイテムキャッシュは検索欄の描画後に再計算されるので、
+        // Layout時点でキャッシュが無くてもRepaint時点では件数が
+        // 存在する、という食い違いが起き得る。件数の有無は
+        // Layout時点の値で固定し、Repaintでは同じ判定を使う
+        private int? _layoutResultCount;
         private List<IDatabaseItem> _cachedPageItems = new List<IDatabaseItem>();
         private List<IDatabaseItem>? _pageSource;
         private int _cachedPage = -1;
@@ -193,8 +201,17 @@ namespace UnityEditorAssetBrowser.Views
             _searchView.DrawHeaderMenuButton();
             EditorGUILayout.EndHorizontal();
 
-            // ヘッダー2段目: 検索 + 件数（件数は前回計算分。検索直後は次フレームで追従）
-            _searchView.DrawSearchField(isListSelection ? null : _cachedItems?.Count);
+            // ヘッダー2段目: 検索 + 件数（件数は前回計算分。検索直後は次フレームで追従）。
+            // 件数ラベルの描画有無はLayout時点で確定させ、Repaintでも
+            // 同じ判定を使う（下のキャッシュ再計算でLayoutとRepaintの
+            // 間に件数が生まれると、コントロール数が食い違って
+            // "Getting control N's position in a group with only N controls
+            // when doing repaint" になるため）
+            if (Event.current.type == EventType.Layout)
+            {
+                _layoutResultCount = isListSelection ? null : _cachedItems?.Count;
+            }
+            _searchView.DrawSearchField(_layoutResultCount);
 
             // 一覧に使える高さの計算用に、ヘッダー下端を実測しておく
             // （詳細検索はオーバーレイ表示のため、開閉でこの値は変わらない）
