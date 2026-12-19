@@ -13,6 +13,7 @@ namespace UnityEditorAssetBrowser.Windows
     public class SettingsWindow : EditorWindow, IHasCustomMenu
     {
         private SettingsView _settingsView;
+        private Vector2 _scrollPosition;
         private AssetBrowserViewModel _assetBrowserViewModel;
         private SearchViewModel _searchViewModel;
         private PaginationViewModel _paginationViewModel;
@@ -75,7 +76,17 @@ namespace UnityEditorAssetBrowser.Windows
 
         private void OnGUI()
         {
+            // 設定項目がウィンドウ高さを超えるため、全体を縦スクロール可能にする。
+            // 横スクロールバーは出さない（内容はウィンドウ幅に収める前提）
+            _scrollPosition = EditorGUILayout.BeginScrollView(
+                _scrollPosition,
+                false,
+                false,
+                GUIStyle.none,
+                GUI.skin.verticalScrollbar,
+                GUI.skin.scrollView);
             _settingsView.Draw();
+            EditorGUILayout.EndScrollView();
         }
 
         public void AddItemsToMenu(GenericMenu menu)
