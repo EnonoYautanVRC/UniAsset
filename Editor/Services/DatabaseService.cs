@@ -326,15 +326,30 @@ namespace UnityEditorAssetBrowser.Services
             string dbPath = GetDefaultBOOTHLMDbFilePath();
             DebugLogger.Log($"LoadBOOTHLMDatabase path: {dbPath}");
 
-            if (File.Exists(dbPath))
+            if (!File.Exists(dbPath))
+            {
+                // 連携が有効なのにdata.dbが無い場合は、リストタブが
+                // 出ない理由が分かるよう常時警告する（読み込み1回につき1件）
+                Debug.LogWarning($"[UniAsset] BOOTHLM database file not found: {dbPath}");
+            }
+            else
             {
                 _boothlmDatabase = BOOTHLMDatabaseHelper.LoadBOOTHLMDatabase(dbPath);
-                if (_boothlmDatabase != null && string.IsNullOrEmpty(_boothlmDatabasePath))
+                if (_boothlmDatabase != null)
                 {
-                    DebugLogger.LogWarning(
-                        "BOOTHLM database loaded, but item_directory_path could not be detected. " +
-                        "List/item display works, but item file operations are unavailable.");
+                    // 読み込み成否と件数は、リストタブ表示の切り分けに
+                    // 必要なためデバッグモードでなくても1回だけ出す
+                    Debug.Log(
+                        $"[UniAsset] BOOTHLM database loaded: " +
+                        $"{_boothlmDatabase.Items.Count} items, {_boothlmDatabase.Lists.Count} lists.");
+                    if (string.IsNullOrEmpty(_boothlmDatabasePath))
+                    {
+                        Debug.LogWarning(
+                            "[UniAsset] BOOTHLM database loaded, but item_directory_path could not be detected. " +
+                            "List/item display works, but item file operations are unavailable.");
+                    }
                 }
+                // 読み込み失敗の理由はヘルパー側で常時警告済み
             }
             
             UpdateViewModels();
