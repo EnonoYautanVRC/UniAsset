@@ -289,9 +289,9 @@ namespace UnityEditorAssetBrowser.Views
                 _scrollPosition = EditorGUILayout.BeginScrollView(
                     _scrollPosition,
                     GUILayout.ExpandHeight(true));
-                MeasureScrollViewHeight(ref _measuredListSelectionHeight);
                 DrawListSelectionView(filteredLists);
                 EditorGUILayout.EndScrollView();
+                MeasureScrollViewHeight(ref _measuredListSelectionHeight);
                 if (filteredLists.Count > 0)
                 {
                     _paginationView.DrawPaginationButtons(filteredLists.Count);
@@ -609,6 +609,9 @@ namespace UnityEditorAssetBrowser.Views
         /// <summary>
         /// スクロールビューの実寸を記録し、次フレームの行数計算に使う
         /// （見積もりとの差で境界付近の1行を失わないため）
+        /// BeginScrollView 直後はグループ開始直後で GetLastRect が
+        /// エラーになるため、必ず EndScrollView の後に呼ぶこと
+        /// （親グループ内でのスクロールビュー自体の矩形が取れる）
         /// </summary>
         private void MeasureScrollViewHeight(ref float measuredHeight)
         {
@@ -630,11 +633,6 @@ namespace UnityEditorAssetBrowser.Views
                 ? new[] { GUILayout.Width(columnWidth), GUILayout.ExpandHeight(true) }
                 : new[] { GUILayout.Width(columnWidth), GUILayout.Height(fixedHeight) };
             _scrollPosition = EditorGUILayout.BeginScrollView(_scrollPosition, options);
-
-            if (expandHeight)
-            {
-                MeasureScrollViewHeight(ref _measuredListHeight);
-            }
 
             if (_paginationViewModel.SelectedTab == 4 && _assetBrowserViewModel.CurrentList != null)
             {
@@ -667,6 +665,11 @@ namespace UnityEditorAssetBrowser.Views
 
             DrawItemGrid(columnWidth);
             EditorGUILayout.EndScrollView();
+
+            if (expandHeight)
+            {
+                MeasureScrollViewHeight(ref _measuredListHeight);
+            }
         }
 
         /// <summary>
