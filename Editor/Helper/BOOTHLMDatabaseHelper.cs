@@ -5,8 +5,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Text;
 using SQLite4Unity3d;
+using UnityEditor;
 using UnityEditorAssetBrowser.Models;
 using UnityEngine;
 
@@ -76,6 +78,73 @@ namespace UnityEditorAssetBrowser.Helper
         private static readonly Dictionary<(int id, BOOTHLMListType type, int limit), List<string>> _registeredIdsCache = new Dictionary<(int, BOOTHLMListType, int), List<string>>();
         private static readonly Dictionary<(int id, BOOTHLMListType type), int> _countCache = new Dictionary<(int, BOOTHLMListType), int>();
 
+        private static bool _nativeSqliteLoadAttempted;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr LoadLibraryW(string lpFileName);
+
+        /// <summary>
+        /// SQLite接続を開く。接続前にネイティブsqlite3.dllのロードを保証する
+        /// </summary>
+        private static SQLiteConnection OpenReadOnly(string dbPath)
+        {
+            EnsureNativeSqliteLoaded();
+            return new SQLiteConnection(dbPath, SQLiteOpenFlags.ReadOnly);
+        }
+
+        /// <summary>
+        /// パッケージ同梱のネイティブsqlite3.dllをフルパスで明示的にロードする。
+        /// Unityのプラグイン解決だけに任せると、配置やPluginImporter設定の
+        /// 影響でDllImport("sqlite3")が解決できない場合があるため。
+        /// 一度ロードされれば、以降のDllImportは同名モジュールとして解決される。
+        /// </summary>
+        private static void EnsureNativeSqliteLoaded()
+        {
+            if (_nativeSqliteLoadAttempted) return;
+            _nativeSqliteLoadAttempted = true;
+
+            // 同梱DLLはWindows x64用。BOOTHLM自体もWindowsアプリのため他OSでは何もしない
+            if (Application.platform != RuntimePlatform.WindowsEditor) return;
+
+            var candidates = new List<string>();
+
+            var packageInfo = UnityEditor.PackageManager.PackageInfo.FindForAssembly(
+                typeof(BOOTHLMDatabaseHelper).Assembly);
+            if (!string.IsNullOrEmpty(packageInfo?.resolvedPath))
+            {
+                candidates.Add(Path.Combine(
+                    packageInfo.resolvedPath, "Editor", "Plugins", "x64", "sqlite3.dll"));
+            }
+
+            // GUIDはEditor/Plugins/x64/sqlite3.dll.metaのもの（パッケージ外配置時の保険）
+            string assetPath = AssetDatabase.GUIDToAssetPath("fa0bd10668c962844a62b81bb587f325");
+            if (!string.IsNullOrEmpty(assetPath))
+            {
+                candidates.Add(Path.GetFullPath(assetPath));
+            }
+
+            foreach (string candidate in candidates)
+            {
+                if (!File.Exists(candidate)) continue;
+
+                IntPtr handle = LoadLibraryW(candidate);
+                if (handle != IntPtr.Zero)
+                {
+                    DebugLogger.Log($"Loaded native sqlite3.dll from: {candidate}");
+                    return;
+                }
+
+                Debug.LogWarning(
+                    $"[UniAsset] Failed to load native sqlite3.dll from {candidate}: " +
+                    $"Win32 error {Marshal.GetLastWin32Error()}");
+                return;
+            }
+
+            Debug.LogWarning(
+                "[UniAsset] Native sqlite3.dll was not found in the package. " +
+                "BOOTHLM database loading will fail.");
+        }
+
         /// <summary>
         /// キャッシュをクリアする
         /// </summary>
@@ -109,7 +178,7 @@ namespace UnityEditorAssetBrowser.Helper
             try
             {
                 // SQLiteConnectionを作成（SQLite4Unity3d）
-                using (var connection = new SQLiteConnection(dbPath, SQLiteOpenFlags.ReadOnly))
+                using (var connection = OpenReadOnly(dbPath))
                 {
                     DebugLogger.Log("SQLite DB connected.");
 
@@ -223,7 +292,7 @@ namespace UnityEditorAssetBrowser.Helper
             {
                 if (!File.Exists(dbPath)) return null;
 
-                using (var connection = new SQLiteConnection(dbPath, SQLiteOpenFlags.ReadOnly))
+                using (var connection = OpenReadOnly(dbPath))
                 {
                     // まずBLOB（カラム型BLOB想定）で取得を試す
                     var blob = connection.Query<PreferenceBlobResult>("SELECT item_directory_path AS value FROM preferences LIMIT 1").FirstOrDefault();
@@ -286,7 +355,7 @@ namespace UnityEditorAssetBrowser.Helper
 
             try
             {
-                using (var connection = new SQLiteConnection(dbPath, SQLiteOpenFlags.ReadOnly))
+                using (var connection = OpenReadOnly(dbPath))
                 {
                     if (list.Type == BOOTHLMListType.Normal)
                     {
@@ -400,7 +469,7 @@ namespace UnityEditorAssetBrowser.Helper
 
                 if (!File.Exists(dbPath)) return 0;
 
-                using (var connection = new SQLiteConnection(dbPath, SQLiteOpenFlags.ReadOnly))
+                using (var connection = OpenReadOnly(dbPath))
                 {
                     int count = 0;
                     if (list.Type == BOOTHLMListType.Normal)
