@@ -188,16 +188,17 @@ namespace UnityEditorAssetBrowser.Views
         {
             var aePath = DatabaseService.GetAEDatabasePath();
             var kaPath = DatabaseService.GetKADatabasePath();
-            var boothlmPath = DatabaseService.GetBOOTHLMDataPath();
+            // BOOTHLMは保存先パスではなくデータベースが読めているかで判定する
+            bool hasBoothlm = DatabaseService.HasBOOTHLMDatabase();
 
             // データベース設定の表示状態を初期化
-            _showDatabaseSettings = string.IsNullOrEmpty(aePath) && string.IsNullOrEmpty(kaPath) && string.IsNullOrEmpty(boothlmPath);
+            _showDatabaseSettings = string.IsNullOrEmpty(aePath) && string.IsNullOrEmpty(kaPath) && !hasBoothlm;
 
             // カテゴリ設定の表示状態を初期化
-            _showCategorySettings = !string.IsNullOrEmpty(aePath) || !string.IsNullOrEmpty(kaPath) || !string.IsNullOrEmpty(boothlmPath);
+            _showCategorySettings = !string.IsNullOrEmpty(aePath) || !string.IsNullOrEmpty(kaPath) || hasBoothlm;
             _showAECategories = !string.IsNullOrEmpty(aePath);
             _showKACategories = !string.IsNullOrEmpty(kaPath);
-            _showBOOTHLMCategories = !string.IsNullOrEmpty(boothlmPath);
+            _showBOOTHLMCategories = hasBoothlm;
         }
 
         /// <summary>

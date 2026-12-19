@@ -355,8 +355,8 @@ namespace UnityEditorAssetBrowser.Views
         {
             int currentTab = _paginationViewModel.SelectedTab;
 
-            // BOOTHLMデータパスが未設定のときはリストタブを無効化してアバタ―タブに戻す
-            bool hasListTab = !string.IsNullOrEmpty(DatabaseService.GetBOOTHLMDataPath());
+            // BOOTHLMデータベースが読み込めていないときはリストタブを無効化してアバタ―タブに戻す
+            bool hasListTab = DatabaseService.HasBOOTHLMDatabase();
             if (!hasListTab && currentTab == 4)
             {
                 _paginationViewModel.SelectedTab = 0;

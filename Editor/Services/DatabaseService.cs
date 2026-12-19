@@ -201,7 +201,10 @@ namespace UnityEditorAssetBrowser.Services
 
             if (!string.IsNullOrEmpty(_aeDatabasePath)) LoadAEDatabase();
             if (!string.IsNullOrEmpty(_kaDatabasePath)) LoadKADatabase();
-            if (!string.IsNullOrEmpty(_boothlmDatabasePath)) LoadBOOTHLMDatabase();
+            // BOOTHLMはdata.dbが固定パスにあるため、保存先パス
+            // (item_directory_path)が取れなくても読み込みを試みる。
+            // 連携自体が無効な場合はLoadBOOTHLMDatabase側で判定する
+            LoadBOOTHLMDatabase();
         }
 
         /// <summary>
@@ -307,10 +310,14 @@ namespace UnityEditorAssetBrowser.Services
                 RefreshBOOTHLMDataPathFromPreferences();
             }
 
-            // BOOTHLMデータパスが存在しない場合は読み込みをスキップ
-            if (string.IsNullOrEmpty(_boothlmDatabasePath) || !Directory.Exists(_boothlmDatabasePath))
+            // 自動取得が無効で保存先パスも未設定なら、BOOTHLM連携自体が
+            // 無効化されている（設定のトグルOFF）ため読み込まない。
+            // それ以外は、保存先パスが取れなくてもdata.dbは読む。
+            // 保存先パスはアイテムの実ファイル解決にだけ使うもので、
+            // リストやアイテム情報の表示には不要なため
+            if (!_boothlmUsePrefsPath && string.IsNullOrEmpty(_boothlmDatabasePath))
             {
-                DebugLogger.Log($"Skip loading BOOTHLM items because data path is missing: '{_boothlmDatabasePath}'");
+                DebugLogger.Log("Skip loading BOOTHLM database because BOOTHLM integration is disabled.");
                 UpdateViewModels();
                 return;
             }
@@ -322,6 +329,12 @@ namespace UnityEditorAssetBrowser.Services
             if (File.Exists(dbPath))
             {
                 _boothlmDatabase = BOOTHLMDatabaseHelper.LoadBOOTHLMDatabase(dbPath);
+                if (_boothlmDatabase != null && string.IsNullOrEmpty(_boothlmDatabasePath))
+                {
+                    DebugLogger.LogWarning(
+                        "BOOTHLM database loaded, but item_directory_path could not be detected. " +
+                        "List/item display works, but item file operations are unavailable.");
+                }
             }
             
             UpdateViewModels();
@@ -842,6 +855,14 @@ namespace UnityEditorAssetBrowser.Services
         /// <returns>データベース（存在しない場合はnull）</returns>
         public static BOOTHLMDatabase? GetBOOTHLMDatabase()
             => _boothlmDatabase;
+
+        /// <summary>
+        /// BOOTHLMのデータベースが読み込めているか
+        /// リストタブの表示判定は保存先パスではなくこちらを使う
+        /// （保存先パスが取れなくてもリスト表示は成立するため）
+        /// </summary>
+        public static bool HasBOOTHLMDatabase()
+            => _boothlmDatabase != null;
 
         public static List<BOOTHLMList> GetBOOTHLMLists()
         {
