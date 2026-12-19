@@ -197,7 +197,7 @@ namespace UnityEditorAssetBrowser.Views
             _searchView.DrawSearchField(isListSelection ? null : _cachedItems?.Count);
 
             // 一覧に使える高さの計算用に、ヘッダー下端を実測しておく
-            // （詳細検索の開閉で高さが変わるため固定値にしない）
+            // （詳細検索はオーバーレイ表示のため、開閉でこの値は変わらない）
             if (Event.current.type == EventType.Repaint)
             {
                 _headerBottom = GUILayoutUtility.GetLastRect().yMax;
@@ -220,10 +220,44 @@ namespace UnityEditorAssetBrowser.Views
                 {
                     _paginationViewModel.ClampPageToItemCount(_cachedItems.Count);
                 }
+
+                // 詳細検索オーバーレイの下にある一覧へ、クリック・ホイール等が
+                // 透けないようにする。IMGUIは描画順にイベントを処理するため、
+                // オーバーレイを最後に描くだけでは下側が先に反応してしまう。
+                // オーバーレイ矩形内（前回描画分）の対象イベントはコンテンツ
+                // 描画中だけUsedに差し替え、オーバーレイ描画前に戻す
+                var currentEvent = Event.current;
+                EventType shieldedType = currentEvent.type;
+                bool shieldContent = _searchView.IsAdvancedSearchOverlayOpen
+                    && IsOverlayShieldedEvent(shieldedType)
+                    && _searchView.AdvancedSearchOverlayRect.Contains(currentEvent.mousePosition);
+                if (shieldContent)
+                {
+                    currentEvent.type = EventType.Used;
+                }
                 DrawContentArea(_cachedItems, windowSize, isListSelection);
+                if (shieldContent)
+                {
+                    currentEvent.type = shieldedType;
+                }
             }
 
             EditorGUILayout.EndVertical();
+
+            // 詳細検索はレイアウトに参加させず、一覧の上に重ねて最後に描く。
+            // 開閉してもヘッダー高さ・一覧の行数・表示数・ページは変わらない
+            _searchView.DrawAdvancedSearchOverlay(windowSize, _headerBottom);
+        }
+
+        /// <summary>詳細検索オーバーレイの下へ透けさせないイベント種別か</summary>
+        private static bool IsOverlayShieldedEvent(EventType type)
+        {
+            return type == EventType.MouseDown
+                || type == EventType.MouseUp
+                || type == EventType.MouseDrag
+                || type == EventType.ScrollWheel
+                || type == EventType.DragUpdated
+                || type == EventType.DragPerform;
         }
 
         /// <summary>
